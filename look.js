@@ -12,6 +12,7 @@ varying vec3 vLw;varying vec3 vLp;varying vec3 vLn;
 #define LKR roughness
 #endif
 uniform sampler2D lkF,lkG1,lkG2;uniform vec4 lkA;uniform vec3 lkS;uniform float lkOn,lkB;`;
+const FAR = matchMedia('(pointer:coarse)').matches ? [12, 26] : [45, 90];
 const COLOR = `#include <color_fragment>
  vec3 lkT=vec3(.5);{float dz=length(vViewPosition);
  #ifdef USE_MAP
@@ -19,7 +20,7 @@ const COLOR = `#include <color_fragment>
   vec3 a=texture2D(lkF,vLw.xz*.043).rgb,b=texture2D(lkF,vLw.zx*.21).rgb;diffuseColor.rgb*=1.+(a.b-.5)*.13+(b.b-.5)*.14;lkT=vec3(b.rg,.5);
   #endif
  #else
-  if(dz<90.){vec3 w=pow(abs(vLn),vec3(4.));w/=w.x+w.y+w.z+1e-4;vec3 p=vLp*.62;vec3 x=texture2D(lkF,p.zy).rgb,y=texture2D(lkF,p.xz).rgb,z=texture2D(lkF,p.xy).rgb;lkT=x*w.x+y*w.y+z*w.z;float k=1.-smoothstep(45.,90.,dz);lkT=mix(vec3(.5),lkT,k);
+  if(dz<${FAR[1]}.){vec3 w=pow(abs(vLn),vec3(4.));w/=w.x+w.y+w.z+1e-4;vec3 p=vLp*.62;vec3 x=texture2D(lkF,p.zy).rgb,y=texture2D(lkF,p.xz).rgb,z=texture2D(lkF,p.xy).rgb;lkT=x*w.x+y*w.y+z*w.z;float k=1.-smoothstep(${FAR[0]}.,${FAR[1]}.,dz);lkT=mix(vec3(.5),lkT,k);
   #ifdef USE_CLEARCOAT
    lkT=mix(vec3(.5),lkT,.16);
   #endif

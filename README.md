@@ -1,2 +1,1 @@
-# clean-bay
-Clean Bay game
+# Clean Bay

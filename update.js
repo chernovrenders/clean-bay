@@ -1,5 +1,5 @@
 // The Update button: in the installed app it brings the new files from the game's own page, in the browser it renews the saved copy.
-export const VERSION = '23';
+export const VERSION = '24';
 const HOME = 'https://chernovrenders.github.io/clean-bay/', C = () => window.Capacitor, native = () => !!C()?.isNativePlatform?.() && !!C()?.nativePromise, web = () => /github\.io$/.test(location.hostname);
 export const canUpdate = () => native() || web();
 const call = (m, o = {}) => C().nativePromise('CapacitorUpdater', m, o);

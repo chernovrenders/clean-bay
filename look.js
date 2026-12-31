@@ -2,7 +2,13 @@
 // Every standard material gets it by itself, nothing has to be asked for.
 import * as THREE from 'three';
 import { inject } from './relief.js';
-export const LK = { on: { value: 0 }, fact: { value: null }, g1: { value: null }, g2: { value: null }, area: { value: new THREE.Vector4(30, 70, 190, 0) }, sky: { value: new THREE.Color('#8fb4ff') }, bk: { value: 1 } };
+export const LK = { on: { value: 0 }, fact: { value: null }, g1: { value: null }, g2: { value: null }, area: { value: new THREE.Vector4(30, 70, 190, 0) }, sky: { value: new THREE.Color('#8fb4ff') }, bk: { value: 1 }, dyn: { value: null }, dynOn: { value: 0 } };
+// a second shadow picture: only what moves
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace('return mix( 1.0, shadow, shadowIntensity );', `#ifdef LKDYN
+ if(frustumTest&&lkDn>.5&&shadow>.01){vec2 rr=shadowRadius/shadowMapSize;float ph=interleavedGradientNoise(gl_FragCoord.xy)*PI2;float m=0.;for(int i=0;i<4;i++)m+=texture(lkD,vec3(shadowCoord.xy+vogelDiskSample(i,4,ph)*rr,shadowCoord.z-.0009));shadow=min(shadow,m*.25);}
+#endif
+ return mix( 1.0, shadow, shadowIntensity );`);
+THREE.ShaderChunk.shadowmap_pars_fragment = '#ifdef LKDYN\nuniform highp sampler2DShadow lkD;uniform float lkDn;\n#endif\n' + THREE.ShaderChunk.shadowmap_pars_fragment;
 { const t = new THREE.TextureLoader().load('./fact.webp'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; LK.fact.value = t; }
 const VC = '#include <common>\nvarying vec3 vLw;varying vec3 vLp;varying vec3 vLn;', FC = `#include <common>
 varying vec3 vLw;varying vec3 vLp;varying vec3 vLn;
@@ -12,7 +18,7 @@ varying vec3 vLw;varying vec3 vLp;varying vec3 vLn;
 #define LKR roughness
 #endif
 uniform sampler2D lkF,lkG1,lkG2;uniform vec4 lkA;uniform vec3 lkS;uniform float lkOn,lkB;`;
-const FAR = matchMedia('(pointer:coarse)').matches ? [12, 26] : [45, 90];
+const PHN = matchMedia('(pointer:coarse)').matches, FAR = matchMedia('(pointer:coarse)').matches ? [12, 26] : [45, 90];
 const COLOR = `#include <color_fragment>
  vec3 lkT=vec3(.5);{float dz=length(vViewPosition);
  #ifdef USE_MAP
@@ -20,7 +26,7 @@ const COLOR = `#include <color_fragment>
   vec3 a=texture2D(lkF,vLw.xz*.043).rgb,b=texture2D(lkF,vLw.zx*.21).rgb;diffuseColor.rgb*=1.+(a.b-.5)*.13+(b.b-.5)*.14;lkT=vec3(b.rg,.5);
   #endif
  #else
-  if(dz<${FAR[1]}.){vec3 w=pow(abs(vLn),vec3(4.));w/=w.x+w.y+w.z+1e-4;vec3 p=vLp*.62;vec3 x=texture2D(lkF,p.zy).rgb,y=texture2D(lkF,p.xz).rgb,z=texture2D(lkF,p.xy).rgb;lkT=x*w.x+y*w.y+z*w.z;float k=1.-smoothstep(${FAR[0]}.,${FAR[1]}.,dz);lkT=mix(vec3(.5),lkT,k);
+  if(dz<${FAR[1]}.){${PHN ? 'vec3 w=abs(vLn),p=vLp*.62;lkT=texture2D(lkF,w.x>w.y&&w.x>w.z?p.zy:w.y>w.z?p.xz:p.xy).rgb;' : 'vec3 w=pow(abs(vLn),vec3(4.));w/=w.x+w.y+w.z+1e-4;vec3 p=vLp*.62;vec3 x=texture2D(lkF,p.zy).rgb,y=texture2D(lkF,p.xz).rgb,z=texture2D(lkF,p.xy).rgb;lkT=x*w.x+y*w.y+z*w.z;'}float k=1.-smoothstep(${FAR[0]}.,${FAR[1]}.,dz);lkT=mix(vec3(.5),lkT,k);
   #ifdef USE_CLEARCOAT
    lkT=mix(vec3(.5),lkT,.16);
   #endif
@@ -48,15 +54,21 @@ const LIGHT = `if(lkOn>.5){vec3 wn=inverseTransformDirection(normal,viewMatrix);
   #endif
   float up=clamp(vLw.y-b.a*.35,0.,9.);irradiance+=inn*b.rgb*lkB*(.5-.5*wn.y)*exp(-up*.30)*1.35;}
  #include <lights_fragment_end>`;
+if (PHN) { const C = THREE.ShaderChunk; const a = 'irradiance += getIBLIrradiance( geometryNormal );', b = 'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', i = C.lights_fragment_maps; if (i.includes(a) && i.includes(b)) C.lights_fragment_maps = i.replace(a, 'vec3 iblI=getIBLIrradiance(geometryNormal);irradiance+=iblI;').replace(b, `
+ #if defined(STANDARD)&&defined(RE_IndirectDiffuse)
+ vec3 iblRadiance=material.roughness>.62?iblI*RECIPROCAL_PI:getIBLRadiance(geometryViewDir,geometryNormal,material.roughness);
+ #else
+ ${b}
+ #endif`); else console.error('look: no light maps'); }
 const hook = s => {
-  if (!s.fragmentShader.includes('#include <lights_fragment_end>') || s.fragmentShader.includes('lkOn')) return; Object.assign(s.uniforms, { lkOn: LK.on, lkF: LK.fact, lkG1: LK.g1, lkG2: LK.g2, lkA: LK.area, lkS: LK.sky, lkB: LK.bk });
+  if (!s.fragmentShader.includes('#include <lights_fragment_end>') || s.fragmentShader.includes('lkOn')) return; Object.assign(s.uniforms, { lkOn: LK.on, lkF: LK.fact, lkG1: LK.g1, lkG2: LK.g2, lkA: LK.area, lkS: LK.sky, lkB: LK.bk, lkD: LK.dyn, lkDn: LK.dynOn });
   s.vertexShader = s.vertexShader.replace('#include <common>', VC).replace('#include <project_vertex>', `#include <project_vertex>
  {vec4 q=vec4(transformed,1.);
  #ifdef USE_INSTANCING
   q=instanceMatrix*q;
  #endif
  vLw=(modelMatrix*q).xyz;vLp=position;vLn=normal;}`);
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', FC).replace('#include <color_fragment>', COLOR).replace('#include <normal_fragment_maps>', NORM).replace('#include <lights_fragment_end>', LIGHT).replace('#include <opaque_fragment>', `#ifdef LKGLASS
+  s.fragmentShader = '#define LKDYN\n' + s.fragmentShader.replace('#include <common>', FC).replace('#include <color_fragment>', COLOR).replace('#include <normal_fragment_maps>', NORM).replace('#include <lights_fragment_end>', LIGHT).replace('#include <opaque_fragment>', `#ifdef LKGLASS
  {vec3 sp=totalSpecular*2.2;outgoingLight+=totalSpecular*1.2;float a0=diffuseColor.a,fr=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);float a=clamp(a0+fr*.45+dot(sp,vec3(.33))*.9,0.,1.);outgoingLight=(outgoingLight-sp)*a0/max(a,.01)*1.0+sp/max(a,.01);diffuseColor.a=a;}
  #endif
  #include <opaque_fragment>`);
@@ -81,21 +93,3 @@ export class Bounce {
   }
 }
 
-// ---------- a flat mirror for the sea, ponds and puddles
-export const MR = { tex: { value: null }, m: { value: new THREE.Matrix4() }, k: { value: 0 }, y: { value: 0 } };
-export class Mirror {
-  constructor(R) { this.R = R; this.t = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: false, samples: 2 }); this.c = new THREE.PerspectiveCamera(); this.c.layers.set(1); this.n = 0; }
-  size(w, h, k) { this.t.setSize(Math.max(4, w * k | 0), Math.max(4, h * k | 0)); }
-  // y: height of the water that matters now
-  see(scene, cam, y, hide, kk = 1) {
-    const c = this.c, P = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), F = new THREE.Vector3(0, 0, -1).transformDirection(cam.matrixWorld), U = new THREE.Vector3(0, 1, 0).transformDirection(cam.matrixWorld); if (P.y < y + .05) return;
-    c.position.set(P.x, 2 * y - P.y, P.z); c.up.set(U.x, -U.y, U.z); c.lookAt(P.x + F.x, 2 * y - P.y - F.y, P.z + F.z); c.near = cam.near; c.far = cam.far; c.updateMatrixWorld(); c.projectionMatrix.copy(cam.projectionMatrix); MR.m.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse); MR.y.value = y;
-    const pl = new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, y - .02, 0)).applyMatrix4(c.matrixWorldInverse), cp = new THREE.Vector4(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant), e = c.projectionMatrix.elements, q = new THREE.Vector4((Math.sign(cp.x) + e[8]) / e[0], (Math.sign(cp.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]); cp.multiplyScalar(2 / cp.dot(q)); e[2] = cp.x; e[6] = cp.y; e[10] = cp.z + 1; e[14] = cp.w; c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
-    const R = this.R, tm = R.toneMapping, au = R.shadowMap.autoUpdate, off = hide.filter(o => o && o.visible); off.forEach(o => o.visible = false); MR.tex.value = null; const k = MR.k.value; MR.k.value = 0; R.toneMapping = THREE.NoToneMapping; R.shadowMap.autoUpdate = false; R.setRenderTarget(this.t); R.clear(); R.render(scene, c); R.setRenderTarget(null); R.toneMapping = tm; R.shadowMap.autoUpdate = au; off.forEach(o => o.visible = true); MR.tex.value = this.t.texture; MR.k.value = kk; this.calls = R.info.render.calls; this.tris = R.info.render.triangles;
-  }
-}
-// what is worth seeing in water: big things only
-const SEEN = []; const moves = o => { while (o) { if (o.userData.moves) return 1; o = o.parent; } return 0; };
-// far houses are not worth drawing twice
-export const nearOnly = (x, z, R) => { for (const [o, a, b, r, m] of SEEN) { if (m || r > 60) continue; Math.hypot(a - x, b - z) - r < R ? o.layers.enable(1) : o.layers.disable(1); } };
-const _s = new THREE.Vector3(); const PH = matchMedia('(pointer:coarse)').matches; export function big(root, min = PH ? 1.5 : .7) { root.updateMatrixWorld(true); root.traverse(o => { if (o.isLight) { o.layers.enable(1); return; } if (!o.isMesh || o.userData.lkSeen) return; o.userData.lkSeen = 1; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); const s = g.boundingSphere.radius * o.getWorldScale(_s).x * (o.isInstancedMesh ? 1 : 1); if (!(s < min) && !(o.isInstancedMesh && o.material.side === 2 && !o.parent?.userData.palm)) { o.layers.enable(1); const bs = o.isInstancedMesh ? (o.boundingSphere || (o.computeBoundingSphere(), o.boundingSphere)) : g.boundingSphere, c = bs.center.clone().applyMatrix4(o.matrixWorld); SEEN.push([o, c.x, c.z, bs.radius * _s.x, root.isScene && moves(o)]); } }); }

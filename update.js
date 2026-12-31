@@ -8,6 +8,6 @@ export const started = () => { if (native()) call('notifyAppReady').catch(() => 
 export async function look() { const r = await fetch(HOME + 'version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return r.json(); }
 export async function update(say, before) {
   say('Checking…'); let j; try { j = await look(); } catch { return say('No internet. Try again later'); } if (+j.v <= +VERSION) return say('You have the newest version');
-  if (native()) { try { say(`Downloading version ${j.v}…`); const b = await call('download', { url: HOME + j.zip, version: j.v }); say('Installing…'); before(); await call('set', { id: b.id }); } catch (e) { console.error('update', e); say('Could not download. Try again'); } return; }
+  if (native()) { try { say(`Downloading version ${j.v}…`); const b = await call('download', { url: HOME + j.zip, version: j.v, checksum: j.sum }); say('Installing…'); before(); await call('set', { id: b.id }); } catch (e) { console.error('update', e); say('Could not download. Try again'); } return; }
   try { say(`Downloading version ${j.v}…`); const r = await navigator.serviceWorker.getRegistration(); await new Promise((ok, no) => { const t = setTimeout(no, 90000); navigator.serviceWorker.addEventListener('controllerchange', () => { clearTimeout(t); ok(); }, { once: true }); r.update().then(() => { if (!r.installing && !r.waiting && r.active) setTimeout(ok, 1500); }, no); }); before(); location.reload(); } catch { say('Could not download. Try again'); }
 }

@@ -1,0 +1,5 @@
+import {start,b} from './lib11.mjs';
+const {p,go}=await start(process.argv[2]||'town',0,{tag:'l',w:699,h:390,touch:true});await go(20);
+console.log(await p.evaluate(async()=>{const g=__g,sh=g.shade,R=g.R,L=[];let T={};const o=R.renderBufferDirect.bind(R);R.renderBufferDirect=function(c,s,geo,m,ob,gr){const k=m.type==='MeshDepthMaterial'?'shadow':c.isOrthographicCamera?'post':'main';T[k]=(T[k]||0)+(geo.index?geo.index.count:geo.attributes.position.count)/3*(ob.isInstancedMesh?ob.count:1);return o(c,s,geo,m,ob,gr)};
+const res={};for(const [nm,f] of [['stand',()=>0],['drive',()=>{g.S.pg=1}]]){f();for(let i=0;i<20;i++){g.step(1/60);g.render()}const n0={...sh.n};let S=[];let ms=0;for(let i=0;i<240;i++){g.step(1/60);if(i%4)for(let k=0;k<4;k++)await 0;T={};const t=performance.now();g.render();ms+=performance.now()-t;S.push(Math.round((T.shadow||0)/1e3))}const M=Math.round(T.main/1e3);S.sort((a,b)=>a-b);res[nm]={mid:S[120],p90:S[216],max:S[239],main:M,n:Object.fromEntries(Object.entries(sh.n).map(([k,v])=>[k,v-n0[k]])),x:g.S.x.toFixed(0),v:g.S.v.toFixed(1),drawms:(ms/240).toFixed(1)}}
+return JSON.stringify(res)}));await b.close();

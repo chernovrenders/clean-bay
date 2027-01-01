@@ -57,6 +57,19 @@ const shown = (o) => {
   }
   return false;
 };
+let VT = 0;
+const PV = new WeakMap(),
+  pv = (p) => {
+    if (!p) return false;
+    if (p.isScene) return true;
+    let e = PV.get(p);
+    if (!e) PV.set(p, (e = { t: 0, v: false }));
+    if (e.t !== VT) {
+      e.t = VT;
+      e.v = p.visible && pv(p.parent);
+    }
+    return e.v;
+  };
 export const depStat = { owners: 0, parts: 0, tris: 0, drawn: 0, out: 0, back: 0, ms: 0, chunks: 0 };
 class Chunk {
   constructor(scene, mat, nv, ni) {
@@ -77,6 +90,12 @@ class Chunk {
     g.setIndex(new THREE.BufferAttribute(this.I, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
     g.boundingBox = new THREE.Box3(new THREE.Vector3(-1e4, -1e4, -1e4), new THREE.Vector3(1e4, 1e4, 1e4));
+    this.T = [g.index, g.attributes.color, g.attributes.aR];
+    for (const a of this.T)
+      a.onUploadCallback = () => {
+        a.up = a.version;
+        if (this.shut) this.drop(a);
+      };
     const m = (this.m = new THREE.Mesh(g, mat));
     m.name = 'depot';
     m.mdS = new Int32Array(256);
@@ -96,22 +115,14 @@ class Chunk {
   seal() {
     if (this.shut) return;
     this.shut = 1;
+    for (const a of this.T) if (a.up === a.version) this.drop(a);
+  }
+  drop(a) {
+    a.array = new a.array.constructor(0);
     const A = this.g.attributes;
-    for (const a of [this.g.index, A.color, A.aR])
-      a.onUploadCallback = () => {
-        if (this.shut) {
-          a.array = a.array.subarray(0, 0).slice();
-          if (a === this.g.index) this.I = null;
-          else if (a === A.color) this.C = null;
-          else this.Q = null;
-          a.onUploadCallback = () => {};
-        }
-      };
-    for (const a of [this.g.index, A.color, A.aR]) {
-      a.clearUpdateRanges();
-      a.needsUpdate = true;
-    }
-    this.m.frustumCulled = false;
+    if (a === this.g.index) this.I = null;
+    else if (a === A.color) this.C = null;
+    else this.Q = null;
   }
   dirty(at, c, all) {
     const A = this.g.attributes,
@@ -163,7 +174,19 @@ export class Depot {
     let top = o;
     while (top.parent) top = top.parent;
     if (top !== this.scene) return;
-    const q = { o, L, mat: o.material, in: 0, ban: 0, calm: 0, wait: 60, e: new Float64Array(16), iv: 0, rl: RL.on };
+    const q = {
+      o,
+      L,
+      mat: o.material,
+      in: 0,
+      ban: 0,
+      calm: 0,
+      wait: 60,
+      ins: o.isInstancedMesh,
+      e: new Float64Array(16),
+      iv: 0,
+      rl: RL.on,
+    };
     if (!this.plan(q)) return;
     this.O.set(o, q);
     this.L.push(q);
@@ -530,6 +553,7 @@ export class Depot {
   }
   draw(camera) {
     const t = ++this.t;
+    VT = t;
     cam.setFromMatrixPosition(camera.matrixWorld);
     FR.setFromProjectionMatrix(PM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const pl = FR.planes;
@@ -544,8 +568,8 @@ export class Depot {
         if (
           o.layers.was != null ||
           o.material !== q.mat ||
-          ((d < 50 || (t + k) % 8 === 0) && this.sign(q)) ||
-          q.iv !== this.ver(o)
+          ((d < 15 || (t + k) % 12 === 0) && this.sign(q)) ||
+          (q.ins && q.iv !== this.ver(o))
         ) {
           this.leave(q);
           this.sign(q);
@@ -562,7 +586,7 @@ export class Depot {
         }
         if (!q.in) continue;
       }
-      if (!shown(o)) continue;
+      if (!o.visible || !pv(o.parent)) continue;
       if (q.parts.length > 1 && !FR.intersectsSphere(s)) continue;
       const S = q.C.m;
       for (const p of q.parts) {
@@ -599,7 +623,17 @@ export class Depot {
     }
     this.busy = 0;
     depStat.drawn = drawn;
-    for (const H of this.H.values()) for (const c of H) c.m.visible = c.m.mdN > 0;
+    let f = this.force || 0;
+    for (const H of this.H.values())
+      for (const c of H) {
+        if (f > 0 && !c.m.mdN && c.i && c.g.index.up === undefined) {
+          c.m.mdS[0] = 0;
+          c.m.mdC[0] = 3;
+          c.m.mdN = 1;
+          f--;
+        }
+        c.m.visible = c.m.mdN > 0;
+      }
   }
   // another place: everything gets its own mesh back, the store is emptied
   clear(free) {

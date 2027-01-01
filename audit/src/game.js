@@ -6399,6 +6399,7 @@ $('map').addEventListener('click', (e) => {
 });
 // a place is built piece by piece, so that the number on the bar keeps moving
 async function placeSlowly(k, a = 0, z = 1) {
+  if (DEP.d) DEP.d.force = 0;
   const at = (u) => step1(a + (z - a) * u);
   await at(0.04);
   slow = 1;
@@ -6418,6 +6419,13 @@ async function placeSlowly(k, a = 0, z = 1) {
 }
 const lightUpdateTruck = () => lightenAll(truck);
 async function warmUp(tick) {
+  if (DEP.d) {
+    DEP.d.force = 6;
+    for (let i = 0; i < 14; i++) {
+      draw();
+      await tick(0.01 * i);
+    }
+  }
   const X = [],
     seen = new Set();
   for (const [q, , ,] of place.smash || []) {

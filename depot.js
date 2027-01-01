@@ -45,6 +45,8 @@ export class Depot {
       p.x = (x0 + x1) / 2; p.y = (y0 + y1) / 2; p.z = (z0 + z1) / 2; p.r = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + .05; p.hx = (x1 - x0) / 2; p.hy = (y1 - y0) / 2; p.hz = (z1 - z0) / 2; C.dirty(p.at, u * p.c.length, first); }
     let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, y0 = 1e9, y1 = -1e9; for (const p of q.parts) { x0 = Math.min(x0, p.x - p.r); x1 = Math.max(x1, p.x + p.r); z0 = Math.min(z0, p.z - p.r); z1 = Math.max(z1, p.z + p.r); y0 = Math.min(y0, p.y - p.r); y1 = Math.max(y1, p.y + p.r); } q.s = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2);
   }
+  // one thing of every sort is shown by its own mesh while the bar runs: the chip prepares its paint now, not at the first hit
+  sample() { const K = new Set(), L = []; for (const q of this.L) { const o = q.o, A = o.geometry.attributes, k = [o.material.uuid, +!!o.isInstancedMesh, +!!o.instanceColor, Object.keys(A).sort().map(a => a + A[a].array.constructor.name + A[a].itemSize).join()].join('|'); if (!q.in || K.has(k) || !shown(o)) continue; K.add(k); L.push(o); o.layers.mask |= 1; } return () => L.forEach(o => { const q = this.O.get(o); if (q?.in) o.layers.mask = HID; }); }
   seal() { for (const H of this.H.values()) for (const c of H) c.seal(); this.late = 1; }
   ver(o) { return o.isInstancedMesh ? o.instanceMatrix.version * 1000 + o.count + (o.instanceColor ? o.instanceColor.version * 1e7 : 0) : 0; }
   // has it moved since the last look?

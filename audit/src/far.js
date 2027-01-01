@@ -7,6 +7,7 @@ import { RL } from './relief.js';
 export const REG = new Map(),
   MANY = new Map(),
   SEEN = new WeakSet();
+export const DEP = { d: null };
 const D = [15, 32, 58, 105, 190],
   NL = D.length,
   LV = new WeakMap(),
@@ -154,7 +155,7 @@ function near(q) {
   _v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld);
   return _v.distanceTo(cam) - g.boundingSphere.radius * q.k;
 }
-const step = (d, was) => {
+export const step = (d, was) => {
   let i = 0;
   while (i < NL && d > D[i] + (was > i ? -1.5 : 1.5)) i++;
   return i;
@@ -189,7 +190,7 @@ class Many {
     this.G.forEach((m) => {
       if (!m) return;
       m.count = 0;
-      m.frustumCulled = false;
+      m.frustumCulled = !RL.on;
       m.castShadow = false;
       m.receiveShadow = o.receiveShadow;
       m.renderOrder = o.renderOrder;
@@ -211,7 +212,8 @@ class Many {
     const { o, G } = this;
     const v = o.instanceMatrix.version * 1024 + o.count + (o.instanceColor ? o.instanceColor.version * 0.001 : 0),
       far = this.c.distanceToSquared(cam) > 4;
-    if (v === this.v && !far) return;
+    if (v === this.v && !far && this.relief === RL.on) return;
+    this.relief = RL.on;
     this.v = v;
     this.c.copy(cam);
     if (o.instanceColor && !G[0].instanceColor) return this.redo();
@@ -251,12 +253,22 @@ class Many {
       if (!m) return;
       m.count = at[j];
       m.visible = at[j] > 0 && m.geometry !== NONE;
-      if (!at[j]) return;
+      m.frustumCulled = !RL.on;
+      if (!m.visible) return;
+      if (m.frustumCulled) {
+        m.computeBoundingSphere();
+        m.boundingSphere.radius += 0.1;
+      }
       const b = m.instanceMatrix;
       b.clearUpdateRanges();
       b.addUpdateRange(0, at[j] * 16);
       b.needsUpdate = true;
-      if (col) m.instanceColor.needsUpdate = true;
+      if (col) {
+        const c = m.instanceColor;
+        c.clearUpdateRanges();
+        c.addUpdateRange(0, at[j] * 3);
+        c.needsUpdate = true;
+      }
     });
   }
   redo() {
@@ -272,13 +284,13 @@ class Many {
   }
 }
 // skip: what is put together from parts in its own way (the car, animals)
-export function plan(scene, skip) {
+export function plan(scene, skip, single = false, tasks = []) {
   if (!PHONE) return [];
-  const T = [],
-    no = new Set(skip);
+  const T = tasks,
+    no = single ? skip : new Set(skip);
   const go = (o) => {
     if (no.has(o) || o.userData.store) return;
-    for (const c of o.children) go(c);
+    if (!single) for (const c of o.children) go(c);
     if (
       !o.isMesh ||
       o.isSkinnedMesh ||
@@ -290,6 +302,27 @@ export function plan(scene, skip) {
       o.layers.was != null
     )
       return;
+    const wd = DEP.d && o.geometry.attributes.position ? DEP.d.wants(o, count(o.geometry)) : 0;
+    if (wd === 2) return;
+    if (wd) {
+      SEEN.add(o);
+      const g = o.geometry,
+        n = count(g);
+      T.push(() => {
+        let k = 0;
+        if (o.isInstancedMesh) {
+          for (let i = 0; i < Math.min(8, o.count); i++) {
+            o.getMatrixAt(i, _m);
+            _w.multiplyMatrices(o.matrixWorld, _m);
+            k = Math.max(k, scale({ matrixWorld: _w }));
+          }
+        } else k = scale(o);
+        if (k < 0.05) k = 1;
+        if (n < 100) DEP.d.take(o, [g]);
+        else return twins(g, k, 0).ok.then((L) => DEP.d.take(o, L));
+      });
+      return;
+    }
     const m = o.material;
     if (
       Array.isArray(m) ||
@@ -301,7 +334,8 @@ export function plan(scene, skip) {
     const g = o.geometry,
       n = count(g);
     if (m.map) {
-      if (!o.isInstancedMesh && n > 300) SEEN.add(o);
+      if (!g.attributes.uv) return;
+      SEEN.add(o);
       T.push(() =>
         twins(g, 1, 0, 'flat').ok.then((L) => {
           if (L[1] && L[1] !== g) REG.set(o, { o, L, flat: 1 });
@@ -371,6 +405,7 @@ const take = (ms) => {
   }
 };
 export async function farSlowly(scene, skip, tick) {
+  scan = null;
   const L = plan(scene, skip),
     t0 = performance.now();
   let t = t0;
@@ -401,16 +436,31 @@ const up = (o) => {
   return true;
 };
 let tick = 0,
-  LATE = [];
+  scan = null;
+const pending = [];
+export const freeAll = () => DEP.d?.clear((o) => SEEN.delete(o));
 export const late = (scene, skip) => {
   if (!PHONE) return;
-  take(1.5);
-  if (tick % 12 === 0) self1();
-  if (++tick % 50 === 0) LATE = plan(scene, skip());
-  if (LATE.length) {
-    const t = performance.now();
-    while (LATE.length && performance.now() - t < 1.5) LATE.shift()();
+  const end = performance.now() + 0.55;
+  take(0.25);
+  if (++tick % 12 === 0) self1();
+  if (!scan && tick % 50 === 0) scan = { stack: [scene], no: new Set(skip()) };
+  while (performance.now() < end) {
+    if (pending.length) {
+      pending.pop()();
+      continue;
+    }
+    if (!scan) break;
+    const { stack, no } = scan;
+    for (let j = 0; j < 32 && stack.length; j++) {
+      const o = stack.pop();
+      if (no.has(o) || o.userData.store || (o !== scene && !o.parent)) continue;
+      for (let i = o.children.length - 1; i >= 0; i--) stack.push(o.children[i]);
+      if (o.isMesh) plan(o, no, true, pending);
+    }
+    if (!stack.length) scan = null;
   }
+  if (DEP.d && !DEP.d.late && DEP.d.L.length && !left() && !pending.length) DEP.d.seal();
 };
 export function far(c) {
   if (!PHONE) return;
@@ -422,5 +472,5 @@ export function far(c) {
   }
   turn = (turn + 1) % 8;
   for (let i = jump ? 0 : turn; i < LS.length; i += jump ? 1 : 8) choose(LS[i]);
-  for (const q of MANY.values()) if (q.o.count && up(q.o)) q.update();
+  for (const q of MANY.values()) if (up(q.o)) q.update();
 }

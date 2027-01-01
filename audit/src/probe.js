@@ -30,19 +30,64 @@ export async function probe(g, say = () => {}, rounds = 5, n = 8) {
   await rate(10);
   O.push(['screen, nothing drawn', (1000 / (await rate())).toFixed(0) + ' fps']);
   // the heaviest view: along a street
-  const P = g.W.paths.loop,
+  const P = g.W.paths.loop || Object.values(g.W.paths)[0],
     c = P.reduce((b, q) => (Math.hypot(q.x - 10, q.z + 28) < Math.hypot(b.x - 10, b.z + 28) ? q : b));
   Object.assign(S, { x: c.x, z: c.z, h: Math.atan2(c.tx, c.tz), v: 0 });
   if (S.mode !== 'garage') {
     S.mode = 'drive';
     g.snap();
   }
-  g.quality(1, 0);
+  if (!g.fin) throw new Error('Finish unavailable');
+  O.push([
+    'preset / buffer',
+    'q' +
+      q0 +
+      ' / ' +
+      g.fin.w +
+      '×' +
+      g.fin.h +
+      ' / ratio ' +
+      R.getPixelRatio().toFixed(3) +
+      ' / MSAA requested ' +
+      g.fin.a.samples,
+  ]);
+  O.push([
+    'extensions',
+    ['WEBGL_multi_draw', 'WEBGL_multisampled_render_to_texture', 'EXT_disjoint_timer_query_webgl2']
+      .map((k) => k + '=' + !!gl.getExtension(k))
+      .join(' '),
+  ]);
+  const live = async () => {
+    const dt = [],
+      cpu = [];
+    let last = await raf();
+    for (let i = 0; i <= 180; i++) {
+      const t = performance.now();
+      g.step(1 / 60);
+      g.render();
+      const elapsed = performance.now() - t;
+      const now = await raf();
+      if (i) {
+        dt.push(now - last);
+        cpu.push(elapsed);
+      }
+      last = now;
+    }
+    const stats = (a) => {
+      a.sort((x, y) => x - y);
+      return [0.5, 0.95, 0.99].map((p) => a[Math.ceil(p * a.length) - 1].toFixed(2)).join('/');
+    };
+    O.push(['rAF + logic + draw p50/95/99 ms', stats(dt)]);
+    O.push(['step + render return p50/95/99 ms', stats(cpu)]);
+  };
   for (let i = 0; i < 40; i++) {
     g.step(1 / 60);
     g.render();
     if (i % 8 === 7) await raf();
   }
+  await live();
+  const oldAA = globalThis.__bayNoFXAA;
+  const oldResolve = g.fin.a.resolveDepthBuffer;
   const fin = g.fin,
     all = [];
   scene.traverse((o) => {
@@ -104,7 +149,25 @@ export async function probe(g, say = () => {}, rounds = 5, n = 8) {
         scene.matrixWorldAutoUpdate = true;
       },
     ],
-    'orders only (chip idle)': stub,
+    'draw* stub (clear and blit remain)': stub,
+    'without extra AA (Best, patch 03 only)': [
+      () => {
+        globalThis.__bayNoFXAA = true;
+      },
+      () => {
+        globalThis.__bayNoFXAA = oldAA;
+      },
+    ],
+    'no AO or depth resolve': [
+      () => {
+        fin.set(ms0, false, bl0);
+        fin.a.resolveDepthBuffer = false;
+      },
+      () => {
+        fin.a.resolveDepthBuffer = oldResolve;
+        fin.set(ms0, ao0, bl0);
+      },
+    ],
     'no scene at all': [
       () => {
         scene.children.forEach((o) => {
@@ -142,6 +205,7 @@ export async function probe(g, say = () => {}, rounds = 5, n = 8) {
         }),
     ],
     'smoothing x0': ms(0),
+    'smoothing x2': ms(2),
     'smoothing x4': ms(4),
     'no contact shade': [() => fin.set(ms0, false, bl0), () => fin.set(ms0, ao0, bl0)],
     'no glow': [() => fin.set(ms0, ao0, false), () => fin.set(ms0, ao0, bl0)],
@@ -158,7 +222,7 @@ export async function probe(g, say = () => {}, rounds = 5, n = 8) {
     ],
     'size x0.5': pr(0.5),
     'size x0.1': pr(0.1),
-    'size x1.36 (full 3x)': pr(3 / pr0),
+    'size absolute 3x': pr(3 / pr0),
     'simple lit paint': over(lit),
     'flat paint': over(flat),
     'no bounce light': [() => (LK.on.value = 0), () => (LK.on.value = 1)],
@@ -230,7 +294,8 @@ export async function probe(g, say = () => {}, rounds = 5, n = 8) {
     ]);
   }
   O.push(['start → end (heat)', med(first).toFixed(1) + ' → ' + med(last).toFixed(1) + ' ms']);
-  g.quality(q0, 0);
+  flat.dispose();
+  lit.dispose();
   Object.assign(S, was);
   if (S.mode === 'drive') g.snap();
   PF.hold = 0;

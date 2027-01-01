@@ -38,7 +38,8 @@ import { Still } from './still.js';
 import { Batch, sunOnly, lookFrom } from './batch.js';
 import { Bounce, LK } from './look.js';
 import { Shade } from './shade.js';
-import { far, late, farSlowly, farStat, REG, MANY } from './far.js';
+import { Depot, depStat } from './depot.js';
+import { far, late, farSlowly, DEP, step as stepFar, freeAll, farStat, REG, MANY } from './far.js';
 import { makeTruck, makeBin, LITTER, POSE, J, ik, setArm, GRAB } from './truck.js';
 import {
   BR,
@@ -900,6 +901,7 @@ const FN = 420,
 flk.frustumCulled = false;
 flk.castShadow = true;
 flk.setColorAt(0, new THREE.Color('#fff'));
+for (let i = 0; i < FN; i++) flk.setMatrixAt(i, _m.makeScale(0, 0, 0));
 scene.add(flk);
 let fi = 0;
 const fe = new THREE.Euler();
@@ -922,6 +924,7 @@ function tickFlakes(dt) {
   let on = 0;
   for (let i = 0; i < FN; i++) {
     const q = fk[i];
+    if (!(q.l > 0)) continue;
     if (q.l > 0) {
       q.l -= dt;
       const d = Math.pow(0.18, dt);
@@ -935,7 +938,11 @@ function tickFlakes(dt) {
       } else q.p.y = 0.085;
     }
     const k = q.l > 0 ? Math.min(1, q.l * 2) : 0;
-    if (k) on++;
+    if (!k) {
+      flk.setMatrixAt(i, _m.makeScale(0, 0, 0));
+      continue;
+    }
+    on++;
     if (q.p.y > 0.1) fe.set(q.a, q.a * 0.7, q.a * 0.4);
     else fe.set(-1.57, 0, q.s);
     flk.setMatrixAt(i, _m.compose(q.p, cQ.setFromEuler(fe), _s.set(q.w * k, q.h * k, k)));
@@ -9360,6 +9367,7 @@ function step(dt) {
 }
 // once per place: what the light bounces off, what cars mirror, what the water can see
 function lightUp(k) {
+  freeAll();
   lightenAll(scene, !!place?.H);
   [W.home.palms, ...(W.bloom || []), W.home.crowd].forEach((q) => {
     if (q) {
@@ -9452,6 +9460,7 @@ const herds = () => {
 };
 sunOnly(R);
 const shade = new Shade(R, sun, SUNV);
+if (TOUCHY && DP >= (window.__test ? 1 : 3) && !/nodepot/.test(location.hash)) DEP.d = new Depot(scene, stepFar);
 shade.size(GQ[gq][6]);
 const still = new Still(scene),
   crowd = new Crowd(scene),
@@ -9478,6 +9487,8 @@ const draw = () => {
   carB.update(S.dt);
   lookFrom(cam);
   for (const b of petB) if (b.live()) b.update(S.dt, cam, S.x, S.z);
+  cam.updateMatrixWorld();
+  DEP.d?.draw(cam);
   scene.matrixWorldAutoUpdate = false;
   R.shadowMap.autoUpdate = false;
   R.shadowMap.needsUpdate = se === 1 && sun.castShadow && !window.__g?.noShade;
@@ -9533,11 +9544,11 @@ function even(raw) {
 }
 // a picture chosen by hand keeps all its beauty; only its sharpness gives way a little when the chip gets hot
 function sharp(raw) {
-  if (raw > 0.25 || !TOUCHY) return;
+  if (globalThis.__bayFixed || raw > 0.25 || !TOUCHY) return;
   PF.sum += raw;
   if (++PF.n < 60) return;
   const m = PF.sum / PF.n,
-    f = QS.f === 120 && PF.fast;
+    f = 0;
   PF.n = PF.sum = 0;
   if (PF.wait > 0) {
     PF.wait--;
@@ -9559,10 +9570,9 @@ function hz(raw) {
 }
 function limit() {
   if (QS.f === 30) return 0.0285;
-  if (QS.f === 120) return 0;
   if (QS.f === 60) return TOUCHY ? 0.0118 : 0;
   if (PF.cap === 30) return 0.0285;
-  return PF.cap === 60 ? 0.0118 : 0;
+  return TOUCHY ? 0.0118 : 0;
 }
 function loop(t) {
   requestAnimationFrame(loop);
@@ -9613,7 +9623,7 @@ function loop(t) {
     PF.wait--;
     return;
   }
-  if (TOUCHY && PF.fast > 40 && !PF.cap && QS.f !== 60 && QS.f !== 30) {
+  if (0) {
     if (m > 0.01) {
       if (++PF.b2 < 2) return;
       PF.b2 = 0;
@@ -9652,7 +9662,7 @@ function loop(t) {
     }
   } else {
     PF.bad = 0;
-    if (m < 0.0176 && p90 < 0.021 && PF.st + PF.dr < 9 && TOUCHY && gq > Math.max(1, PF.top) && ++PF.good > 6) {
+    if (m < 0.0176 && p90 < 0.021 && PF.st + PF.dr < 9 && TOUCHY && gq > PF.top && ++PF.good > 6) {
       PF.good = 0;
       PF.wait = 1;
       PF.up = gq - 1;
@@ -9709,7 +9719,7 @@ async function deepTest() {
   } catch {}
   O.unshift(
     ['version · place', VERSION + ' · ' + W.name],
-    ['screen · pixels', `${vp.w}×${vp.h} · ×${GQ[1][0]} of ${DP}`],
+    ['screen · pixels', `${vp.w}×${vp.h} · ×${R.getPixelRatio().toFixed(3)} of ${DP}`],
     ['device', (navigator.userAgent.match(/OS \d+_\d+/) || ['?'])[0].replace('_', '.') + ' · ' + gpu],
   );
   const txt = O.map((q) => q.join(': ')).join('\n');
@@ -10085,6 +10095,8 @@ size();
 window.__g = {
   still,
   size,
+  depStat,
+  DEP,
   liteStat,
   farStat,
   REG,

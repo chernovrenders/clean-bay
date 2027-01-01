@@ -224,10 +224,12 @@ export class Shade {
           moved = 1;
           break;
         }
-    if (moved) {
-      this.keep(this.a, s, c, 0, 1);
-      this.job = null;
-      this.show(this.a);
+    if (moved && !this.job) {
+      // Keep sampling A until the five slices of B are complete.
+      // Never restart a running job on a second hit.
+      this.put(this.b, lead);
+      this.job = { i: 0 };
+      this.idle = 0;
       this.n.move++;
     }
     LK.dyn.value = d.shadow.map.depthTexture;

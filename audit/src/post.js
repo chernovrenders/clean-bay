@@ -35,16 +35,20 @@ export class Finish {
       samples: 4,
       depthTexture: new THREE.DepthTexture(4, 4, THREE.FloatType),
     });
-    this.ao = new THREE.WebGLRenderTarget(4, 4);
-    this.b1 = new THREE.WebGLRenderTarget(4, 4, h);
-    this.b2 = new THREE.WebGLRenderTarget(4, 4, h);
+    this.ao = new THREE.WebGLRenderTarget(4, 4, {
+      format: THREE.RedFormat,
+      depthBuffer: false,
+    });
+    this.b1 = new THREE.WebGLRenderTarget(4, 4, { ...h, depthBuffer: false });
+    this.b2 = new THREE.WebGLRenderTarget(4, 4, { ...h, depthBuffer: false });
     if (phone) this.few = [1.9];
     const TP = phone ? 9 : 14;
     this.mA = M(
       `uniform sampler2D d;uniform mat4 ip;uniform mat4 pm;uniform vec2 px;
-     vec3 vp(vec2 q){q=(floor(q/px)+.5)*px;float z=texture2D(d,q).x;vec4 v=ip*vec4(vec3(q,z)*2.-1.,1.);return v.xyz/v.w;}
-     void main(){float z=texture2D(d,u+px*.25).x;if(z>=.99999){gl_FragColor=vec4(1.);return;}vec2 u0=u+px*.25;vec3 p=vp(u0);vec3 r=vp(u0+vec2(px.x,0.))-p,l=p-vp(u0-vec2(px.x,0.)),t=vp(u0+vec2(0.,px.y))-p,b=p-vp(u0-vec2(0.,px.y));vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(t.z)<abs(b.z)?t:b));
-     float rot=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2832;float R=clamp(.75+(-p.z)*.012,.75,2.2);float sc=R*pm[1][1]*.5/max(-p.z,.5);float o=0.;for(int i=0;i<${TP};i++){float k=(float(i)+.5)/${TP}.;float a=rot+float(i)*2.399963;vec2 q=u+vec2(cos(a)*px.y/px.x*px.x/px.y,sin(a))*sc*k*vec2(px.x/px.y,1.);vec3 s=vp(q)-p;float L=length(s);o+=max(dot(s/max(L,.001),n)-.17,0.)*smoothstep(R*1.25,R*.25,L);}
+     vec3 unprojectAO(vec2 q,float z){vec4 v=ip*vec4(vec3(q,z)*2.-1.,1.);return v.xyz/v.w;}
+     vec3 vp(vec2 q){q=(floor(q/px)+.5)*px;return unprojectAO(q,texture2D(d,q).x);}
+     void main(){vec2 u0=u+px*.25;vec2 uv0=(floor(u0/px)+.5)*px;float z=texture2D(d,uv0).x;if(z>=.99999){gl_FragColor=vec4(1.);return;}vec3 p=unprojectAO(uv0,z);if(-p.z>=95.){gl_FragColor=vec4(1.);return;}vec3 r=vp(u0+vec2(px.x,0.))-p,l=p-vp(u0-vec2(px.x,0.)),t=vp(u0+vec2(0.,px.y))-p,b=p-vp(u0-vec2(0.,px.y));vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(t.z)<abs(b.z)?t:b));
+     float rot=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))*6.2832;float R=clamp(.75+(-p.z)*.012,.75,2.2);float sc=R*pm[1][1]*.5/max(-p.z,.5);float o=0.;for(int i=0;i<${TP};i++){float k=(float(i)+.5)/${TP}.;float a=rot+float(i)*2.399963;vec2 q=u+vec2(cos(a)*px.y/px.x*px.x/px.y,sin(a))*sc*k*vec2(px.x/px.y,1.);vec3 s=vp(q)-p;float L=length(s);o+=max(dot(s/max(L,.001),n)-.17,0.)*(1.-smoothstep(R*.25,R*1.25,L));}
      float A=clamp(1.-o/${TP}.*2.1,0.,1.);gl_FragColor=vec4(vec3(mix(A,1.,smoothstep(45.,95.,-p.z))),1.);}`,
       {
         d: { value: null },
@@ -130,6 +134,11 @@ export class Finish {
     mF.uniforms.o.value = this.ao1 ? this.ao.texture : this.W1;
     mF.uniforms.b.value = this.bl1 ? this.b1.texture : this.B0;
     mF.uniforms.px.value.set(2 / W, 2 / H);
+    if (this.few && this.a.samples === 4 && globalThis.__bayNoFXAA === true) {
+      this.pass(mF, null);
+      R.shadowMap.autoUpdate = sh;
+      return;
+    }
     this.pass(mF, this.f);
     const x = this.smooth();
     x.uniforms.m.value = this.f.texture;

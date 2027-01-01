@@ -21,7 +21,7 @@ const BIG = matchMedia('(pointer:coarse)').matches ? 1.5 : 0.7,
   sz = new THREE.Vector3();
 const kindOf = (m) => (m === MAT.paint || m === MAT.matte ? 'a' : m === MAT.gloss || m === MAT.metal ? 'b' : ''); // painted things take snow in winter, shiny ones do not
 const one = {};
-const mix = (q) =>
+export const mix = (q) =>
   (one[q] ||= (() => {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0 });
     m.defines = { ...(m.defines || {}), LKPACK: '' };
@@ -73,6 +73,7 @@ function bake(R, i, first) {
     s = R.slim;
   if (dead) {
     P.p.fill(0, off * 3, (off + c) * 3);
+    if (!first) P.q?.userData.touch?.(off, c);
     if (!first) {
       const a = P.g.attributes.position;
       a.addUpdateRange(off * 3, c * 3);
@@ -106,6 +107,7 @@ function bake(R, i, first) {
     P.n[j4 + 1] = n.y * 127;
     P.n[j4 + 2] = n.z * 127;
   }
+  if (!first) P.q?.userData.touch?.(off, c);
   if (!first)
     for (const [a, w] of [
       [P.g.attributes.position, 3],
@@ -349,6 +351,16 @@ export function pack(root, piles = []) {
     const q = new THREE.Mesh(P.g, isMix ? mix(isMix) : S[0].material);
     q.name = 'pack';
     q.userData.pack = 1;
+    P.q = q;
+    {
+      let a = 0;
+      q.userData.rg = S.map((m) => {
+        const c = m.geometry.attributes.position.count,
+          r = [a, c, m.count];
+        a += c * m.count;
+        return r;
+      });
+    }
     q.castShadow = S[0].castShadow;
     q.receiveShadow = S[0].receiveShadow;
     q.matrixAutoUpdate = false;

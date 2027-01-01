@@ -313,7 +313,7 @@ export const rootOf = (o) => {
   for (let q = o; q && q.parent; q = q.parent) if (q === RL.truck || q.position.x || q.position.z) r = q;
   return r;
 };
-function put(o) {
+export function put(o) {
   if (!RL.on || o.isLight) return;
   const e = o.matrixWorld.elements;
   if (o.userData.pack) {
@@ -341,7 +341,7 @@ function put(o) {
   e[3] = alt(x, z);
   e[7] = 1 + (RL.k || 0) * c * c * (3 - 2 * c);
 }
-function off(o) {
+export function off(o) {
   const e = o.matrixWorld.elements;
   e[3] = e[7] = 0;
 }

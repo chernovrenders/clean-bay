@@ -28,7 +28,14 @@ export class Shade {
     // what moves, seen in exactly the same frame
     const d = this.d; d.position.copy(this.a.position); d.target.position.copy(this.a.target.position); d.updateMatrixWorld(); d.target.updateMatrixWorld(); on = 'move'; KEEP = this.a.has; moved = fresh = 0; globalThis.__sf = sift; this.f(d, s, c); globalThis.__sf = null; this.idle = fresh > 6 ? this.idle + 1 : 0;
     if (!moved && stamp % 3 === 0) for (const o of KEEP) if (o._sh.s !== stamp && !shown(o)) { moved = 1; break; }
-    if (moved) { this.keep(this.a, s, c, 0, 1); this.job = null; this.show(this.a); this.n.move++; }
+    if (moved && !this.job) {
+      // Keep sampling A until the five slices of B are complete.
+      // Never restart a running job on a second hit.
+      this.put(this.b, lead);
+      this.job = { i: 0 };
+      this.idle = 0;
+      this.n.move++;
+    }
     LK.dyn.value = d.shadow.map.depthTexture; LK.dynOn.value = 1;
   }
 }

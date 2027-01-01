@@ -41,7 +41,6 @@ export function makeSettings(c) {
       'f',
       [
         ['auto', 'Auto'],
-        [120, '120'],
         [60, '60'],
         [30, '30'],
       ],

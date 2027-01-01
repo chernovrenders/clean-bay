@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { MAT } from './kit.js';
 import { RL, alt, steep, put, off, rootOf } from './relief.js';
 import { mix } from './pack.js';
-const NV = 110000,
-  NI = 420000,
+const NV = 65000,
+  NI = 400000,
   LIM = 14000,
   HID = 96,
   M = new THREE.Matrix4(),
@@ -82,7 +82,8 @@ class Chunk {
     this.N = new Int8Array(nv * 4);
     this.C = new Uint16Array(nv * 4);
     this.Q = new Uint8Array(nv * 2);
-    this.I = new Uint32Array(ni);
+    this.I = new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
+    this.w = this.I.BYTES_PER_ELEMENT;
     g.setAttribute('position', new THREE.BufferAttribute(this.P, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(this.N, 4, true));
     g.setAttribute('color', new THREE.BufferAttribute(this.C, 4, true));
@@ -371,7 +372,7 @@ export class Depot {
           const b = C.v + j * u;
           for (let k = 0; k < r.length; k++) C.I[C.i++] = b + p.map[r[k]];
         }
-        part.s.push(s * 4);
+        part.s.push(s * C.w);
         part.n.push(C.i - s);
       }
       q.parts.push(part);
@@ -524,6 +525,33 @@ export class Depot {
       new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
       Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2,
     );
+  }
+  // one thing of every sort is shown by its own mesh while the bar runs: the chip prepares its paint now, not at the first hit
+  sample() {
+    const K = new Set(),
+      L = [];
+    for (const q of this.L) {
+      const o = q.o,
+        A = o.geometry.attributes,
+        k = [
+          o.material.uuid,
+          +!!o.isInstancedMesh,
+          +!!o.instanceColor,
+          Object.keys(A)
+            .sort()
+            .map((a) => a + A[a].array.constructor.name + A[a].itemSize)
+            .join(),
+        ].join('|');
+      if (!q.in || K.has(k) || !shown(o)) continue;
+      K.add(k);
+      L.push(o);
+      o.layers.mask |= 1;
+    }
+    return () =>
+      L.forEach((o) => {
+        const q = this.O.get(o);
+        if (q?.in) o.layers.mask = HID;
+      });
   }
   seal() {
     for (const H of this.H.values()) for (const c of H) c.seal();

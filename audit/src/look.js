@@ -13,6 +13,10 @@ export const LK = {
   dyn: { value: null },
   dynOn: { value: 0 },
 };
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+  'directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap',
+  'directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.0 ) ? getShadow( directionalShadowMap',
+);
 // a second shadow picture: only what moves
 THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace(
   'return mix( 1.0, shadow, shadowIntensity );',
@@ -28,6 +32,32 @@ THREE.ShaderChunk.shadowmap_pars_fragment =
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 4;
   LK.fact.value = t;
+}
+// phones: four even looks at the kept shadow and two at the moving one, none at all where the sun does not reach anyway
+if (matchMedia('(pointer:coarse)').matches && !/fat/.test(location.hash)) {
+  const C = THREE.ShaderChunk,
+    a = C.shadowmap_pars_fragment,
+    i = a.indexOf('float getShadow( sampler2DShadow'),
+    j = a.indexOf('#elif defined( SHADOWMAP_TYPE_VSM )', i);
+  if (i > 0 && j > i)
+    C.shadowmap_pars_fragment =
+      a.slice(0, i) +
+      `float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+ vec3 c=shadowCoord.xyz;c.z+=shadowBias;if(c.x<0.||c.x>1.||c.y<0.||c.y>1.||c.z>1.)return 1.;vec2 r=shadowRadius/shadowMapSize*.62;
+ float s=(texture(shadowMap,vec3(c.xy+r*vec2(.92,.38),c.z))+texture(shadowMap,vec3(c.xy+r*vec2(-.38,.92),c.z))+texture(shadowMap,vec3(c.xy+r*vec2(-.92,-.38),c.z))+texture(shadowMap,vec3(c.xy+r*vec2(.38,-.92),c.z)))*.25;
+ #ifdef LKDYN
+ if(lkDn>.5&&s>.01){c.z-=.0009;s=min(s,(texture(lkD,vec3(c.xy+r*vec2(.7,.5),c.z))+texture(lkD,vec3(c.xy-r*vec2(.7,.5),c.z)))*.5);}
+ #endif
+ return mix(1.,s,shadowIntensity);}
+ ` +
+      a.slice(j);
+  const b = C.lights_fragment_begin,
+    k = b.replace(
+      'directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.0 ) ? getShadow( directionalShadowMap',
+      'directLight.visible && receiveShadow && directionalLightShadow.shadowIntensity > 0.0 && dot(geometryNormal,directLight.direction)>0. ) ? getShadow( directionalShadowMap',
+    );
+  if (k === b || i < 0) console.error('look: shadows');
+  C.lights_fragment_begin = k;
 }
 const VC = '#include <common>\nvarying vec3 vLw;varying vec3 vLp;varying vec3 vLn;',
   FC = `#include <common>
@@ -128,6 +158,21 @@ const hook = (s) => {
  #endif
  #include <opaque_fragment>`,
       );
+};
+// the finish that used to be a picture of its own: soft shoulder, a little more colour and contrast
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  `vec3 CustomToneMapping(vec3 c){c*=1.05;float x=min(c.r,min(c.g,c.b));c-=x<.08?x-6.25*x*x:.04;float p=max(c.r,max(c.g,c.b));if(p>=.76){float n=1.-.0576/(p-.52);c*=n/p;c=mix(c,vec3(n),1.-1./(.15*(p-n)+1.));}c=max(mix(vec3(dot(c,vec3(.3,.59,.11))),c,1.03),0.);return mix(c,c*c*(3.-2.*c),.16);}`,
+);
+// hand-written paints get the same finish when they go to the screen
+THREE.ShaderMaterial.prototype.onBeforeCompile = function (s) {
+  let f = s.fragmentShader;
+  if (this.isRawShaderMaterial) return;
+  const i = f.lastIndexOf('}');
+  let a = '';
+  if (!f.includes('<tonemapping_fragment>') && this.toneMapped !== false) a += '\n#include <tonemapping_fragment>\n';
+  if (!f.includes('<colorspace_fragment>')) a += '\n#include <colorspace_fragment>\n';
+  if (a) s.fragmentShader = f.slice(0, i) + a + f.slice(i);
 };
 const keep = new WeakMap(),
   none = () => {};

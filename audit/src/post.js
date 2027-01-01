@@ -72,6 +72,31 @@ export class Finish {
       { m: { value: null }, o: { value: null }, b: { value: null }, px: { value: new THREE.Vector2() } },
     );
   }
+  // Mobile: filter edges and apply the original colour transform in one pass.
+  mobile() {
+    return (this.mPhone ||= M(
+      `uniform sampler2D m;uniform vec2 px;
+    vec3 nt(vec3 c){float x=min(c.r,min(c.g,c.b));float f=x<.08?x-6.25*x*x:.04;c-=f;float p=max(c.r,max(c.g,c.b));if(p<.76)return c;float d=.24;float n=1.-d*d/(p+d-.76);c*=n/p;float g=1.-1./(.15*(p-n)+1.);return mix(c,vec3(n),g);}
+
+    float lum(vec3 x){ float y=dot(x, vec3(.3,.59,.11)); return y/(y+.35); }
+    vec3 sampleEdge(){
+      vec3 c=texture2D(m,u).rgb;
+      float a=lum(texture2D(m,u-px).rgb), b=lum(texture2D(m,u+vec2(px.x,-px.y)).rgb);
+      float d=lum(texture2D(m,u+vec2(-px.x,px.y)).rgb), e=lum(texture2D(m,u+px).rgb);
+      float l=lum(c), lo=min(l,min(min(a,b),min(d,e))), hi=max(l,max(max(a,b),max(d,e)));
+      if (hi-lo<max(.04,.11*hi)) return c;
+      vec2 dir=vec2(d+e-a-b,a+d-b-e);
+      dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+max(.03*(a+b+d+e),.01)),-5.,5.)*px;
+      vec3 p=.5*(texture2D(m,u-dir/6.).rgb+texture2D(m,u+dir/6.).rgb);
+      vec3 q=.5*p+.25*(texture2D(m,u-dir*.5).rgb+texture2D(m,u+dir*.5).rgb);
+      float k=lum(q);
+      return mix(c,(k<lo||k>hi)?p:q,.88);
+    }
+    void main(){vec3 c=sampleEdge();c=nt(c*1.05);float l=dot(c,vec3(.3,.59,.11));c=max(mix(vec3(l),c,1.03),0.);c=mix(c,c*c*(3.-2.*c),.16);vec2 v=u-.5;c*=1.-dot(v,v)*.26;gl_FragColor=vec4(c,1.);float dn=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
+     gl_FragColor=vec4(mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c))+dn/255.,1.);}`,
+      { m: { value: null }, px: { value: new THREE.Vector2() } },
+    ));
+  }
   // jagged edges that are left after everything else are smoothed on the finished picture
   smooth() {
     return (this.mX ||= M(
@@ -83,9 +108,10 @@ export class Finish {
   set(ms, ao, bl) {
     this.ao1 = ao;
     this.bl1 = bl;
-    if (this.a.samples !== ms) {
-      this.a.samples = ms;
+    if (this.a.samples !== ms || !!this.a.depthTexture !== ao) {
       this.a.dispose();
+      this.a.samples = ms;
+      this.a.depthTexture = ao ? new THREE.DepthTexture(this.a.width, this.a.height, THREE.FloatType) : null;
     }
   }
   size(w, h) {
@@ -113,6 +139,14 @@ export class Finish {
     this.calls = R.info.render.calls;
     const sh = R.shadowMap.autoUpdate;
     R.shadowMap.autoUpdate = false;
+    if (this.few && !this.ao1 && !this.bl1 && !this.a.samples) {
+      const fx = this.mobile();
+      fx.uniforms.m.value = this.a.texture;
+      fx.uniforms.px.value.set(1 / W, 1 / H);
+      this.pass(fx, null);
+      R.shadowMap.autoUpdate = sh;
+      return;
+    }
     mA.uniforms.d.value = this.a.depthTexture;
     mA.uniforms.ip.value.copy(cam.projectionMatrixInverse);
     mA.uniforms.pm.value.copy(cam.projectionMatrix);

@@ -16,6 +16,7 @@ export class Phys {
     w.addBody(g);
     this.S = [];
     this.o = [];
+    this.offset = new THREE.Vector3();
     const t = (this.t = new C.Body({ type: C.Body.KINEMATIC, mass: 0 }));
     t.addShape(new C.Box(new C.Vec3(1.18, 1.1, 3.25)), new C.Vec3(0, 1.35, 0));
     w.addBody(t);
@@ -149,11 +150,16 @@ export class Phys {
     t.quaternion.setFromEuler(0, S.h, 0);
     if (Math.abs(vx) + Math.abs(vz) > 0.05)
       for (const e of this.o)
-        if (e.b.sleepState === 2 && Math.hypot(e.b.position.x - S.x, e.b.position.z - S.z) < 6) e.b.wakeUp();
+        if (
+          e.b.sleepState === 2 &&
+          Math.abs((e.b.position.x - S.x) * c - (e.b.position.z - S.z) * s) < 1.65 + e.b.boundingRadius &&
+          Math.abs((e.b.position.x - S.x) * s + (e.b.position.z - S.z) * c) < 3.9 + e.b.boundingRadius
+        )
+          e.b.wakeUp();
     this.around(S.x, S.z);
-    this.w.step(1 / 60, dt, 3);
+    this.w.step(1 / 60, Math.min(dt, 1 / 30), 2);
     t.position.set(S.x, (S.y || 0) + (S.hl || 0), S.z);
-    const off = new THREE.Vector3();
+    const off = this.offset;
     for (let i = this.o.length - 1; i >= 0; i--) {
       const e = this.o[i];
       e.t += dt;

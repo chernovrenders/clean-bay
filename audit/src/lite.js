@@ -20,6 +20,48 @@ const idx = (g) => {
   for (let i = 0; i < n; i++) I[i] = i;
   return I;
 };
+// Re-index only static meshes. No vertex welding: seams, normals, colour and UVs stay intact.
+// Do this before pack/batch duplicates the vertices of each instance.
+function compact(g) {
+  const a = g.attributes,
+    n = a.position.count;
+  if (
+    !g.index ||
+    n < 128 ||
+    g.groups.length ||
+    g.drawRange.count !== Infinity ||
+    Object.keys(g.morphAttributes).length ||
+    a.skinIndex ||
+    Object.keys(a).some(
+      (k) =>
+        !['position', 'normal', 'color', 'uv'].includes(k) ||
+        a[k].isInterleavedBufferAttribute ||
+        a[k].count !== n ||
+        a[k].usage !== THREE.StaticDrawUsage ||
+        a[k].isFloat16BufferAttribute,
+    )
+  )
+    return;
+  const remap = new Uint32Array(n),
+    ix = g.index.array;
+  let m = 0;
+  for (let i = 0; i < ix.length; ++i) if (!remap[ix[i]]) remap[ix[i]] = ++m;
+  if (!m || m > 0.9 * n) return;
+  const ids = m > 65535 ? new Uint32Array(ix.length) : new Uint16Array(ix.length);
+  for (let i = 0; i < ix.length; ++i) ids[i] = remap[ix[i]] - 1;
+  for (const k in a) {
+    const src = a[k],
+      w = src.itemSize,
+      out = new src.array.constructor(m * w);
+    for (let i = 0; i < n; ++i) {
+      const j = remap[i] - 1;
+      if (j >= 0) for (let h = 0; h < w; ++h) out[j * w + h] = src.array[i * w + h];
+    }
+    g.setAttribute(k, new THREE.BufferAttribute(out, w, src.normalized));
+  }
+  g.setIndex(new THREE.BufferAttribute(ids, 1));
+  stat.removedVertices = (stat.removedVertices || 0) + n - m;
+}
 // err: how far, in metres, the new surface may be from the old one
 export function lighten(g, err, keep = 0.12, tiny = 0) {
   if (!OK || done.has(g)) return;
@@ -170,7 +212,10 @@ function plan(root, hilly) {
       leaf = m.side === 2;
     if (leaf) {
       const n = g.index ? g.index.count / 3 : g.attributes.position.count / 3;
-      if (n > 6000) thin(g, 0.5);
+      if (n > 6000) {
+        thin(g, 0.5);
+        compact(g);
+      }
       return;
     }
     const e = S.get(g) || 0;
@@ -181,5 +226,6 @@ function plan(root, hilly) {
     lighten(g, (r < 0.35 ? 0.005 : r < 1.2 ? 0.009 : r < 4 ? 0.014 : r < 20 ? 0.02 : 0.03) / k);
     const n = (g.index ? g.index.count : g.attributes.position.count) / 3;
     if (n > 9000 && r < 3 && !g.attributes.skinIndex) thin(g, 0.5);
+    compact(g);
   });
 }

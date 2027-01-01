@@ -142,8 +142,9 @@ export class Still {
         for (; o; o = o.parent) if (!o.visible) return false;
         return true;
       },
-      shown = new Map(),
+      shown = (this.shown ||= new Map()),
       L = this.list;
+    shown.clear();
     for (let i = 0; i < L.length; i++) {
       const q = L[i],
         u = this.U.get(q),

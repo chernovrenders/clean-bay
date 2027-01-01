@@ -127,6 +127,84 @@ for (const n of ['touchend', 'pointerup', 'click', 'keydown'])
 const BF = {},
   LS = {};
 let JS;
+// Cache the game's own effects for the current vehicle. Schedule the synthesis
+// synchronously into a private graph, then render asynchronously off the live bus.
+const phoneFX = matchMedia('(pointer:coarse)').matches;
+const fxCache = new Map(),
+  voices = new Set();
+let fxCar = -1;
+function bakeFX(key, car, method, args, duration) {
+  if (!C || !window.OfflineAudioContext || fxCache.has(key)) return;
+  const live = C,
+    bus = M;
+  let offline;
+  try {
+    offline = new OfflineAudioContext(1, Math.ceil(live.sampleRate * duration), live.sampleRate);
+    C = offline;
+    M = offline.destination;
+    const synth = Object.assign(Object.create(sound), { car, baking: true, hard: null, deck: null, dip: null });
+    synth[method](...args);
+  } catch {
+    return;
+  } finally {
+    C = live;
+    M = bus;
+  }
+  offline
+    .startRendering()
+    .then((buf) => {
+      if (car === fxCar || car < 0) fxCache.set(key, buf);
+    })
+    .catch(() => {});
+}
+function primeFX(car) {
+  if (!phoneFX || !C || car === fxCar) return;
+  fxCar = car;
+  fxCache.delete('hit');
+  fxCache.delete('land');
+  const list = [
+    ['hit', car, 'boof', [1, 1], 1.45],
+    ['land', car, 'boof', [1, 0], 1.45],
+    ['coin', -1, 'coin', [0], 0.35],
+    ['jump', -1, 'spring', [], 0.35],
+  ];
+  function work() {
+    if (car !== fxCar || !list.length) return;
+    try {
+      bakeFX(...list.shift());
+    } catch {}
+    if (list.length) setTimeout(work, 24);
+  }
+  setTimeout(work, 0);
+}
+function playFX(key, rate = 1, gain = 1) {
+  if (!C || !on || !sound.vs) return true;
+  const buffer = fxCache.get(key);
+  if (!buffer) return false;
+  if (voices.size >= 12) {
+    const oldest = voices.values().next().value;
+    voices.delete(oldest);
+    oldest.stop();
+  }
+  const source = C.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.value = rate;
+  let out = M;
+  if (gain !== 1) {
+    out = C.createGain();
+    out.gain.value = gain;
+    out.connect(M);
+  }
+  source.connect(out);
+  voices.add(source);
+  source.onended = () => {
+    voices.delete(source);
+    source.disconnect();
+    if (out !== M) out.disconnect();
+  };
+  source.start();
+  return true;
+}
 export const sound = {
   start() {
     this.wake();
@@ -175,6 +253,7 @@ export const sound = {
     mus.connect(ml).connect(MO).connect(C.destination);
     this.next = N() + 0.3;
     this.bar = 0;
+    primeFX(this.car || 0);
   },
   vm: 0.5,
   vs: 1,
@@ -411,7 +490,10 @@ export const sound = {
   },
   engine(v, gas, boost, sea, car = 0) {
     if (!C || !E.s) return;
+    if (phoneFX && car === this.car && N() < this.engineAt) return;
+    this.engineAt = N() + 0.029;
     this.car = car;
+    primeFX(car);
     const vk = this.voice(car, v, gas, boost, N()),
       vr = [1, 1.25, 0.62, 0.7, 0.6, 1.4, 1.35, 1.3, 1.15, 0.74, 0.86, 1.3, 0.72, 1.12, 0.8, 1.05, 0.92, 1.4, 1.1, 1][car] ?? 1;
     const t = N(),
@@ -778,6 +860,7 @@ export const sound = {
     this.tone(420 + k * 60, 0.12, 'sine', 0.2, 0, 820 + k * 60);
   },
   coin(k = 0) {
+    if (phoneFX && !this.baking && playFX('coin', Math.pow(2, Math.min(k, 14) / 12))) return;
     const f = 880 * Math.pow(2, Math.min(k, 14) / 12);
     this.tone(f, 0.09, 'triangle', 0.15);
     this.tone(f * 1.5, 0.22, 'sine', 0.13, 0.06);
@@ -811,6 +894,7 @@ export const sound = {
     for (let i = 0; i < 5; i++) this.noise(0.05, 900 + Math.random() * 1700, 0.16 * p, 0.02 + i * 0.035, 3);
   },
   spring() {
+    if (phoneFX && !this.baking && playFX('jump')) return;
     this.tone(180, 0.26, 'triangle', 0.22, 0, 620);
     this.tone(360, 0.22, 'sine', 0.1, 0.02, 1240);
   },
@@ -1067,6 +1151,15 @@ export const sound = {
   boof(p = 1, hit = 0) {
     if (!C) return;
     p = Math.min(1.25, p);
+    if (phoneFX && !this.baking) {
+      const key = hit ? 'hit' : 'land';
+      if (N() < this[key + 'Until']) return;
+      this[key + 'Until'] = N() + 0.055;
+      if (playFX(key, 0.94 + Math.random() * 0.12, p)) {
+        this.dip?.();
+        return;
+      }
+    }
     if (hit) this.tail(p * (0.8 + Math.random() * 0.3));
     const V0 = 0.86 + Math.random() * 0.3;
     const k = this.car || 0,
@@ -1502,6 +1595,7 @@ export const sound = {
         [131, 165, 196],
         [147, 185, 220],
       ];
+    if (this.next < N() - 0.22) this.next = N() + 0.03;
     while (this.next < N() + 0.3) {
       const w = this.next - N(),
         b = this.bar++,
@@ -1512,6 +1606,5 @@ export const sound = {
         this.tone(S[(b * 5 + Math.floor(b / 8) * 2) % 6], 0.45, 'sine', 0.38, w, 0, mus);
       this.next += 0.22;
     }
-    if (this.next < N() - 1) this.next = N() + 0.1;
   },
 };

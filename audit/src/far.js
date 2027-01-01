@@ -8,7 +8,7 @@ export const REG = new Map(),
   MANY = new Map(),
   SEEN = new WeakSet();
 export const DEP = { d: null };
-const D = [15, 32, 58, 105, 190],
+const D = [21, 39, 65, 110, 190],
   NL = D.length,
   LV = new WeakMap(),
   _v = new THREE.Vector3(),
@@ -57,6 +57,9 @@ if (PHONE)
         feed();
       };
       w.onerror = () => {
+        // A worker can die while owning transferred buffers. Keep the original mesh.
+        WAIT.get(q.id)?.([]);
+        WAIT.delete(q.id);
         q.bad = 1;
         feed();
       };
@@ -69,7 +72,12 @@ function feed() {
       id = ++jid;
     q.busy = 1;
     WAIT.set(id, f);
-    q.w.postMessage({ id, job });
+    q.id = id;
+    const data = job();
+    q.w.postMessage(
+      { id, job: data },
+      [data.I, data.P, data.N, data.C, data.U].filter(Boolean).map((a) => a.buffer),
+    );
   }
 }
 const alone = () => !WK.some((q) => !q.bad);
@@ -79,14 +87,19 @@ const DONE = [];
 async function self1() {
   if (!alone() || !JOBS.length) return;
   const [job, f] = JOBS.shift();
-  if (await ready) f(chain(job));
-  else f([]);
+  if (await ready) {
+    try {
+      f(chain(job()));
+    } catch {
+      f([]);
+    }
+  } else f([]);
 }
 function ask(kind, g, k, leaf) {
   const A = g.attributes;
   return new Promise((ok) => {
     JOBS.push([
-      {
+      () => ({
         kind,
         k,
         leaf,
@@ -97,7 +110,7 @@ function ask(kind, g, k, leaf) {
         C: A.color ? f32(A.color).slice() : null,
         cw: A.color?.itemSize,
         U: kind === 'flat' ? f32(A.uv).slice() : null,
-      },
+      }),
       (r) => DONE.push([ok, r]),
     ]);
     feed();
@@ -121,7 +134,10 @@ function twins(g, k, leaf, kind = 'far') {
     let l = g;
     const O = R.map((J) => (l = J ? (J.length ? twin(g, J, n) : NONE) : l));
     if (kind === 'hill') L.push(...Array(NL).fill(O[0] || g));
-    else L.push(...O);
+    else {
+      L.push(...O);
+      while (L.length <= NL) L.push(L[L.length - 1]);
+    }
     O.forEach((q, i) => (farStat.b[i] += count(q)));
     return L;
   });
@@ -164,7 +180,7 @@ function choose(q) {
   const { o } = q;
   if (o.layers.was != null) return;
   if (q.flat) {
-    const g = q.L[RL.on || q.L.length < 2 ? 0 : 1];
+    const g = q.L[RL.on || q.L.length < 2 || near(q) < 28 ? 0 : 1];
     if (o.geometry !== g) o.geometry = g;
     return;
   }
@@ -338,7 +354,7 @@ export function plan(scene, skip, single = false, tasks = []) {
       SEEN.add(o);
       T.push(() =>
         twins(g, 1, 0, 'flat').ok.then((L) => {
-          if (L[1] && L[1] !== g) REG.set(o, { o, L, flat: 1 });
+          if (L[1] && L[1] !== g) REG.set(o, { o, L, flat: 1, k: scale(o) });
         }),
       );
       return;
@@ -417,7 +433,7 @@ export async function farSlowly(scene, skip, tick) {
     }
   }
   const all = left();
-  while (left() && performance.now() - t0 < (window.__farall ? 6e4 : alone() ? 9000 : 4000)) {
+  while (left() && performance.now() - t0 < (window.__farall ? 6e4 : alone() ? 12000 : 9000)) {
     take(40);
     await self1();
     await frame();
@@ -444,6 +460,18 @@ export const late = (scene, skip) => {
   const end = performance.now() + 0.55;
   take(0.25);
   if (++tick % 12 === 0) self1();
+  if (tick % 180 === 0) {
+    // Drop references to removed debris. Hidden maps remain attached to scene.
+    for (const [o, q] of REG) {
+      let root = o;
+      while (root.parent) root = root.parent;
+      if (root === scene) continue;
+      if (q.L.includes(o.geometry)) o.geometry = q.L[0];
+      REG.delete(o);
+      SEEN.delete(o);
+      ln = -1;
+    }
+  }
   if (!scan && tick % 50 === 0) scan = { stack: [scene], no: new Set(skip()) };
   while (performance.now() < end) {
     if (pending.length) {

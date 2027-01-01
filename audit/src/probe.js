@@ -6,7 +6,26 @@ const med = (L) => {
     return a.length ? a[a.length >> 1] : 0;
   },
   raf = () => new Promise((r) => requestAnimationFrame(r));
-export async function probe(g, say = () => {}, rounds = 5, n = 8) {
+export async function probe(g0, say = () => {}, rounds = 5, n = 8) {
+  const real = !!g0.fin,
+    g = real
+      ? g0
+      : Object.create(g0, {
+          fin: {
+            value: {
+              w: g0.R.domElement.width,
+              h: g0.R.domElement.height,
+              a: { samples: 4 },
+              ao1: false,
+              bl1: false,
+              set() {},
+              pass() {},
+              render(s, c) {
+                g0.R.render(s, c);
+              },
+            },
+          },
+        });
   const { R, scene, cam, S, PF } = g,
     gl = R.getContext(),
     px = new Uint8Array(4),
@@ -237,6 +256,28 @@ export async function probe(g, say = () => {}, rounds = 5, n = 8) {
       return 0;
     }),
   };
+  const ex = gl.getExtension('WEBGL_multi_draw'),
+    no = () => {};
+  if (ex)
+    T['no store (houses)'] = [
+      () => {
+        ex.multiDrawElementsWEBGL = no;
+      },
+      () => {
+        delete ex.multiDrawElementsWEBGL;
+      },
+    ];
+  T['no coins'] = [
+    () => {
+      g.coinM.visible = false;
+    },
+    () => {
+      g.coinM.visible = true;
+    },
+  ];
+  if (!real)
+    for (const k of Object.keys(T))
+      if (/^smoothing|extra AA|AO or depth|contact shade|glow|straight|bounce|without prep/.test(k)) delete T[k];
   const D = {},
     K = Object.keys(T),
     run = async (k, m) => {
@@ -251,8 +292,8 @@ export async function probe(g, say = () => {}, rounds = 5, n = 8) {
           const a = performance.now();
           f();
           js += performance.now() - a;
+          sync();
         }
-        sync();
         return [(performance.now() - t) / m, js / m];
       } catch (e) {
         return [NaN, NaN, String(e)];

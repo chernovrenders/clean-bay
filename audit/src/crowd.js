@@ -19,6 +19,7 @@ export class Crowd {
     this.P = new Map();
     this.on = new Set();
     this.next = new Set();
+    this.groups = new Map();
   }
   pool(g, m, cast, n) {
     const k = g.id + '|' + m.id + '|' + +cast;
@@ -51,6 +52,8 @@ export class Crowd {
     G.clear();
     for (const o of L) {
       if (!o || o.parent !== this.scene || !o.visible) continue;
+      // New debris is not in Still.list until its next periodic gather.
+      if (o.matrixAutoUpdate) o.updateMatrixWorld();
       const p = o.matrixWorld.elements,
         far = Math.hypot(p[12] - cx, p[14] - cz) > 62,
         up = RL.on ? alt(p[12], p[14]) : 0;
@@ -76,7 +79,11 @@ export class Crowd {
               c = m.castShadow && size(m.geometry) * s > 0.12,
               k = m.geometry.id + '|' + m.material.id + '|' + +c;
             let e = G.get(k);
-            if (!e) G.set(k, (e = [m.geometry, m.material, c, []]));
+            if (!e) {
+              e = this.groups.get(k);
+              if (!e) this.groups.set(k, (e = [m.geometry, m.material, c, []]));
+              G.set(k, e);
+            }
             e[3].push(m, up);
           }
         }
@@ -98,6 +105,7 @@ export class Crowd {
         M.elements[13] += A[i * 2 + 1];
         q.setMatrixAt(i, M);
       }
+      A.length = 0;
       q.count = n;
       q.visible = true;
       q.instanceMatrix.clearUpdateRanges();

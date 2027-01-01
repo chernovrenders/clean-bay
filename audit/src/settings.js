@@ -18,6 +18,31 @@ export function makeSettings(c) {
         if (+j.v > +VERSION) news = j.v;
       })
       .catch(() => 0);
+  // Active driving intervals only. This measures callback spacing, not GPU time.
+  let seconds = 0,
+    frames = 0,
+    slow = 0,
+    worst = 0,
+    previous = false;
+  const resetRun = () => {
+    seconds = frames = slow = worst = 0;
+    previous = false;
+  };
+  const measure = (dt, shown) => {
+    if (!fps || seconds >= 600) return;
+    if (S.mode === 'drive' && !document.hidden) {
+      if (previous) {
+        seconds += dt;
+        if (shown) frames++;
+        if (dt > 0.025) slow++;
+        worst = Math.max(worst, dt);
+      }
+      previous = true;
+    } else previous = false;
+  };
+  document.addEventListener('visibilitychange', () => {
+    previous = false;
+  });
   const V = (save.vol ||= { m: 0.5, s: 1 });
   sound.volume(V.m, V.s);
   const seg = (k, L, on) =>
@@ -52,7 +77,15 @@ export function makeSettings(c) {
         [0, 'Off'],
       ],
       p.s,
-    )}</div><div class="lk"><button data-k="n">${fps ? 'Hide fps' : 'Show fps'}</button><button data-k="t">Speed test</button><button data-k="d">Deep test</button></div>${canUpdate() ? `<button class="up${news ? ' new' : ''}" data-k="u">${news ? 'Update to version ' + news : 'Update'}</button>` : ''}<small id="vr">Version ${VERSION}</small></div>`;
+    )}</div><div class="rw"><b>Show</b><div class="sg">${[
+      ['coin', 'Coins'],
+      ['lit', 'Litter'],
+      ['brk', 'Crates'],
+    ]
+      .map(([k, t]) => `<button data-k="hide" data-v="${k}" class="${c.hide.get()[k] ? '' : 'on'}">${t}</button>`)
+      .join(
+        '',
+      )}</div></div><div class="lk"><button data-k="n">${fps ? 'Hide fps' : 'Show fps'}</button><button data-k="t">Speed test</button><button data-k="d">Deep test</button></div>${canUpdate() ? `<button class="up${news ? ' new' : ''}" data-k="u">${news ? 'Update to version ' + news : 'Update'}</button>` : ''}<small id="vr">Version ${VERSION}</small></div>`;
   };
   const shut = () => {
     e.classList.remove('on');
@@ -93,6 +126,12 @@ export function makeSettings(c) {
       shut();
       return c.deep();
     }
+    if (k === 'hide') {
+      c.hide.set(v);
+      sound.pop(4);
+      draw();
+      return;
+    }
     if (k === 'n') {
       if (fps) {
         fps.remove();
@@ -100,6 +139,8 @@ export function makeSettings(c) {
       } else {
         fps = document.createElement('div');
         fps.id = 'fps';
+        fps.style.whiteSpace = 'nowrap';
+        resetRun();
         document.body.append(fps);
         n = 0;
         t0 = performance.now();
@@ -118,12 +159,30 @@ export function makeSettings(c) {
     sound.pop();
   };
   return {
-    frame() {
+    gap(dt) {
+      measure(dt, false);
+    },
+    frame(dt) {
       if (!fps) return;
+      measure(dt, true);
       n++;
       const t = performance.now();
       if (t - t0 > 500) {
-        fps.textContent = Math.round((n * 1000) / (t - t0)) + ' fps · ' + pic.name();
+        const avg = seconds ? (frames / seconds).toFixed(1) : '-';
+        const now = Math.round((n * 1000) / (t - t0));
+        fps.textContent =
+          now +
+          ' fps · ' +
+          pic.name() +
+          ' · ' +
+          Math.min(600, Math.floor(seconds)) +
+          's · avg ' +
+          avg +
+          ' · >25ms ' +
+          slow +
+          ' · max ' +
+          Math.round(1000 * worst) +
+          'ms';
         n = 0;
         t0 = t;
       }

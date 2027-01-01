@@ -85,9 +85,11 @@ const $ = (id) => document.getElementById(id),
   V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 // ---------- renderer, light, sky reflections
+// phones draw straight to the screen: no extra pictures in between, colours are finished in the paint itself
+const DIRECT = matchMedia('(pointer:coarse)').matches && !/post/.test(location.hash);
 const R = new THREE.WebGLRenderer({
   canvas: $('c'),
-  antialias: !matchMedia('(pointer:coarse)').matches,
+  antialias: DIRECT || !matchMedia('(pointer:coarse)').matches,
   stencil: false,
   powerPreference: matchMedia('(pointer:coarse)').matches ? 'default' : 'high-performance',
 });
@@ -97,11 +99,11 @@ const DP = devicePixelRatio || 1,
 const GQ = TOUCHY
   ? [
       [2.6, 4, 1, 1, 1, 1, 2048],
-      [2.2, 2, 1, 1, 1, 1, 2048],
-      [1.9, 2, 1, 1, 1, 1, 2048],
-      [1.6, 2, 0, 1, 1, 1, 1024],
-      [1.3, 2, 0, 0, 1, 0, 1024, 0.28],
-      [1, 0, 0, 0, 1, 0, 1024, 0.28],
+      [2.3, 2, 0, 0, 1, 1, 2048],
+      [2, 2, 0, 0, 1, 1, 2048],
+      [1.7, 2, 0, 0, 1, 1, 1536],
+      [1.4, 0, 0, 0, 1, 0, 1024, 0.28],
+      [1.1, 0, 0, 0, 1, 0, 1024, 0.28],
     ]
   : [
       [Math.max(PR0, 1.6), 4, 1, 1, 1, 1, 2048, 0.62],
@@ -123,16 +125,18 @@ const QS = (() => {
       localStorage.setItem('buhta-q', JSON.stringify(QS));
     } catch {}
   };
-let gq = clamp(QS.q === 'auto' ? QS.g : QS.q, 0, 5);
+// Old Auto settings could persist a transient quality level across launches.
+const mobileAuto = () => (DP >= 2.5 ? 2 : 3);
+let gq = clamp(QS.q === 'auto' ? (TOUCHY ? mobileAuto() : QS.g) : QS.q, 0, 5);
 let PR = Math.min(DP * 1.6, GQ[gq][0]);
 if (TOUCHY) PR = Math.min(DP, PR);
 R.setPixelRatio(PR);
 R.shadowMap.enabled = true;
 R.shadowMap.type = THREE.PCFShadowMap;
-R.toneMapping = THREE.NeutralToneMapping;
+R.toneMapping = DIRECT ? THREE.CustomToneMapping : THREE.NeutralToneMapping;
 R.toneMappingExposure = 1.04;
 const TOUCH = matchMedia('(pointer:coarse)').matches;
-let fin = new Finish(R),
+let fin = DIRECT ? null : new Finish(R),
   frN = 0;
 const bou = new Bounce(R),
   envs = {};
@@ -425,7 +429,7 @@ scene.add(pm);
 {
   const c = new THREE.Color('#fff');
   for (let i = 0; i < PN; i++) {
-    ps.push({ l: 0, p: V3(), v: V3() });
+    ps.push({ l: 0, p: V3(), v: V3(), color: c.clone() });
     pm.setColorAt(i, c);
   }
 }
@@ -444,8 +448,7 @@ function puff(p, c, o = {}) {
   q.s = (o.size ?? 0.12) * (0.6 + Math.random() * 0.8);
   q.g = o.g ?? 9;
   q.grow = o.grow ?? 0;
-  pm.setColorAt(i, _c.set(c));
-  pm.instanceColor.needsUpdate = true;
+  q.color.set(c);
 }
 const confetti = (p, n = 40) => {
   const C = ['#ff5f9e', '#ffc21f', '#37a7f0', '#5cc36a', '#ff7a1a', '#ffffff'];
@@ -726,7 +729,13 @@ const bake = (parts) => {
     m.updateMatrixWorld(true);
     m.traverse((o) => {
       if (o.isMesh) {
-        const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
+        const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+        if (!g.index) {
+          const n = g.attributes.position.count;
+          const ids = n > 65535 ? new Uint32Array(n) : new Uint16Array(n);
+          for (let i = 0; i < n; ++i) ids[i] = i;
+          g.setIndex(new THREE.BufferAttribute(ids, 1));
+        }
         const k = Object.keys(MAT).find((q) => MAT[q] === o.material) || 'paint';
         (G[k] ||= []).push(g);
       }
@@ -899,7 +908,7 @@ const FN = 420,
   flk = new THREE.InstancedMesh(fgeo, new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.7 }), FN),
   fk = Array.from({ length: FN }, () => ({ l: 0, p: V3(), v: V3() }));
 flk.frustumCulled = false;
-flk.castShadow = true;
+flk.castShadow = !TOUCHY;
 flk.setColorAt(0, new THREE.Color('#fff'));
 for (let i = 0; i < FN; i++) flk.setMatrixAt(i, _m.makeScale(0, 0, 0));
 scene.add(flk);
@@ -990,7 +999,7 @@ function hitThing(s) {
   if (S.v > 0 && !S.strong) S.v *= 0.9;
   if (s.k === 'leaves' || s.k === 'hay') {
     const C = s.k === 'hay' ? ['#f7d97c', '#e6b94c', '#cf9a34'] : ['#ffb53a', '#f07f22', '#e0502a', '#ffd35c', '#c8651f'];
-    for (let i = 0; i < 230; i++)
+    for (let i = 0; i < (TOUCHY ? 115 : 230); i++)
       flake(w((Math.random() - 0.5) * 2, Math.random() * (s.k === 'hay' ? 2 : 0.7), (Math.random() - 0.5) * 2), C[i % C.length], {
         v: V3(vx * 0.7, 0, vz * 0.7),
         sp: 7,
@@ -1547,7 +1556,7 @@ function tickThings(dt) {
   if ((S.vt = (S.vt || 0) - dt) < 0) {
     S.vt = 0.25;
     for (const s of W.things || [])
-      if (!s.st && s.k === 'hydrant') s.g.visible = Math.hypot(s.x - cam.position.x, s.z - cam.position.z) < 85;
+      if (!s.st && s.k === 'hydrant') s.g.visible = !HIDE.brk && Math.hypot(s.x - cam.position.x, s.z - cam.position.z) < 85;
   }
   tickFlakes(dt);
 }
@@ -1615,10 +1624,20 @@ const CN = 430,
     emissiveIntensity: 0.32,
   }),
   coinM = new THREE.InstancedMesh((lighten(coinG, 0.02, 0.05), coinG), coinMat, CN);
-coinM.castShadow = true;
+coinM.castShadow = !TOUCHY;
+coinM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+coinM.userData.lod = 1;
 coinM.frustumCulled = false;
 scene.add(coinM);
 let coins = [];
+// switches in Settings: what is put away for a test of speed
+const HIDE = { coin: 0, lit: 0, brk: 0, ...(save.hide || {}) };
+function hideNow() {
+  save.hide = { ...HIDE };
+  coinM.visible = !HIDE.coin;
+  for (const t of W.things || []) if (!t.st) t.g.visible = !HIDE.brk;
+  for (const t of tasks) if (t.type === 'litter' && !t.done) for (const e of t.items) if (!e.gone) e.m.visible = !HIDE.lit;
+}
 function layCoins() {
   coins = [];
   for (const [cx, cz, y, r, n] of [
@@ -1668,24 +1687,27 @@ const cM = new THREE.Matrix4(),
   cP = V3(),
   cS = V3();
 function tickCoins(dt) {
+  if (HIDE.coin) return;
   const R0 = 1.75 + save.up.magnet * 2.1 + (T.car === 5 ? 2.6 : 0) + (T.hover ? 0.9 : 0),
     live = S.mode === 'drive';
   let cn = 0;
-  for (let i = 0; i < CN; i++) {
+  const sn = Math.sin(S.h),
+    cs = Math.cos(S.h);
+  for (let i = 0; i < coins.length; i++) {
     const c = coins[i];
     if (
       !c ||
       !c.on ||
       (c.sky && !T.hover) ||
-      Math.hypot(c.x - S.x, c.z - S.z) > 95 ||
+      (c.x - S.x) ** 2 + (c.z - S.z) ** 2 > 95 * 95 ||
       (!live && Math.hypot(c.x - S.x, c.z - S.z) < 9)
     )
       continue;
     if (c.on && live) {
       const dx = c.x - S.x,
         dz = c.z - S.z,
-        f = clamp(dx * Math.sin(S.h) + dz * Math.cos(S.h), -2.6, 2.6),
-        d = Math.hypot(dx - Math.sin(S.h) * f, dz - Math.cos(S.h) * f),
+        f = clamp(dx * sn + dz * cs, -2.6, 2.6),
+        d = Math.hypot(dx - sn * f, dz - cs * f),
         dy = c.y - S.y - (S.hl || 0);
       if (c.fly || (d < R0 && dy < 3.3 && dy > -0.8)) {
         c.fly = (c.fly || 0) + dt * 4.2;
@@ -1717,17 +1739,28 @@ function tickCoins(dt) {
     );
   }
   coinM.count = cn;
-  coinM.instanceMatrix.needsUpdate = true;
+  const a = coinM.instanceMatrix;
+  a.clearUpdateRanges();
+  if (cn) {
+    a.addUpdateRange(0, cn * 16);
+    a.needsUpdate = true;
+  }
   if (S.ct > 0) S.ct -= dt;
 }
+let coinFrame = 0,
+  pulse;
 function earn(n) {
   save.coins += n;
   S.got = (S.got || 0) + n;
+  coinFrame = 1;
+}
+function flushCoins() {
+  if (!coinFrame) return;
+  coinFrame = 0;
   const e = $('coins');
   e.querySelector('b').textContent = save.coins;
-  e.classList.remove('hit');
-  void e.offsetWidth;
-  e.classList.add('hit');
+  pulse?.cancel();
+  pulse = e.animate?.([{ scale: '1' }, { scale: '1.14' }, { scale: '1' }], { duration: 185, easing: 'ease-out' });
 }
 function pop(t) {
   const e = document.createElement('div');
@@ -2169,6 +2202,15 @@ function newLevel() {
   });
   ADV.big(save.level < 5 ? 1 : 2).forEach((t) => tasks.push(t));
   ADV.relay();
+  if (HIDE.lit)
+    for (const t of tasks.filter((t) => t.type === 'litter')) {
+      for (const e of t.items) {
+        phys.remove(e);
+        scene.remove(e.m);
+      }
+      tasks.splice(tasks.indexOf(t), 1);
+    }
+  hideNow();
   S.maxB = nb;
   S.d0 = Math.max(
     4,
@@ -6467,6 +6509,7 @@ async function warmUp(tick) {
     o.position.set(0, 0, 0);
   });
   still.update(S.x, S.z);
+  const back1 = DEP.d ? DEP.d.sample() : 0;
   petB ||= herds();
   for (const b of petB)
     if (b.live() && !b.tex) {
@@ -6484,6 +6527,7 @@ async function warmUp(tick) {
   } finally {
     R.setPixelRatio(PR);
     size();
+    back1 && back1();
   }
   pm.visible = p;
   flk.visible = f;
@@ -7797,7 +7841,7 @@ function hoverHit() {
     }
   }
   for (const t of W.things || [])
-    if (!t.st && Math.abs(S.v) > 0.8 && S.y < 1.6 && Math.hypot(S.x - t.x, S.z - t.z) < t.r + 1.4) hitThing(t);
+    if (!HIDE.brk && !t.st && Math.abs(S.v) > 0.8 && S.y < 1.6 && Math.hypot(S.x - t.x, S.z - t.z) < t.r + 1.4) hitThing(t);
   if (hit) {
     S.blk = (S.blk || 0) + (S.gas || S.brake ? S.dt : 0);
     if (S.blk > 0.35) {
@@ -8284,7 +8328,7 @@ function collide() {
       if (o2 && pz > 258) dz -= pz - 258;
     }
     for (const t of W.things || [])
-      if (!t.st && Math.abs(S.v) > 0.8 && S.y < 1.6 && Math.hypot(px - t.x, pz - t.z) < t.r + 1.15) hitThing(t);
+      if (!HIDE.brk && !t.st && Math.abs(S.v) > 0.8 && S.y < 1.6 && Math.hypot(px - t.x, pz - t.z) < t.r + 1.15) hitThing(t);
     if (pz < -64) dz += -64 - pz;
     if (dx || dz) {
       S.x += dx;
@@ -9223,6 +9267,7 @@ function step(dt) {
     let pl = 0;
     for (let i = 0; i < PN; i++) {
       const q = ps[i];
+      if (q.l <= 0) continue;
       if (q.l > 0) {
         q.l -= dt;
         q.v.y -= q.g * dt;
@@ -9235,11 +9280,22 @@ function step(dt) {
         }
       }
       const k = q.l > 0 ? q.s * Math.min(1, (q.l / q.L) * 2.5) * (1 + q.grow * (1 - q.l / q.L)) : 0;
-      if (k) pl++;
-      pm.setMatrixAt(i, _m.compose(q.p, _q, _s.set(k, k, k)));
+      if (!k) continue;
+      pm.setColorAt(pl, q.color);
+      pm.setMatrixAt(pl++, _m.compose(q.p, _q, _s.set(k, k, k)));
     }
     pm.visible = pl > 0;
-    if (pl) pm.instanceMatrix.needsUpdate = true;
+    pm.count = pl;
+    if (pl) {
+      const m = pm.instanceMatrix,
+        c = pm.instanceColor;
+      m.clearUpdateRanges();
+      m.addUpdateRange(0, pl * 16);
+      m.needsUpdate = true;
+      c.clearUpdateRanges();
+      c.addUpdateRange(0, pl * 3);
+      c.needsUpdate = true;
+    }
   }
   tasks.forEach((t, i) => {
     if (t.type === 'bin' && !t.done && t.g.parent === scene && S.mode === 'drive') {
@@ -9468,7 +9524,7 @@ const herds = () => {
 };
 sunOnly(R);
 const shade = new Shade(R, sun, SUNV);
-if (TOUCHY && DP >= (window.__test ? 1 : 3) && !/nodepot/.test(location.hash)) DEP.d = new Depot(scene, stepFar);
+if (TOUCHY && DP >= (window.__test ? 1 : 2.5) && !/nodepot/.test(location.hash)) DEP.d = new Depot(scene, stepFar);
 shade.size(GQ[gq][6]);
 const still = new Still(scene),
   crowd = new Crowd(scene),
@@ -9477,6 +9533,7 @@ let carB = null,
   petB = null;
 const draw = () => {
   frN++;
+  flushCoins();
   flush();
   far(cam.position);
   late(scene, () => [truck, man, garageG, ...pets.map((p) => p.g)]);
@@ -9499,7 +9556,9 @@ const draw = () => {
   DEP.d?.draw(cam);
   scene.matrixWorldAutoUpdate = false;
   R.shadowMap.autoUpdate = false;
-  R.shadowMap.needsUpdate = se === 1 && sun.castShadow && !window.__g?.noShade;
+  // Keep the same shader variant. The first draw still binds valid samplers.
+  sun.shadow.intensity = QS.s && se === 1 && !window.__g?.noShade ? 1 : 0;
+  R.shadowMap.needsUpdate = sun.castShadow && (!shade.ok || !!sun.shadow.intensity);
   const fill = scene.userData.fill || 0;
   hemi.intensity += fill;
   fin ? fin.render(scene, cam) : R.render(scene, cam);
@@ -9511,7 +9570,7 @@ function quality(i, keepIt = 1) {
   gq = clamp(i, 0, 5);
   const q = GQ[gq];
   PR = TOUCHY ? Math.min(DP, q[0]) : q[0];
-  R.setPixelRatio(PR);
+  if (R.getPixelRatio() !== PR) R.setPixelRatio(PR);
   fin?.set(q[1], !!q[2], !!q[3]);
   shade.size(q[6]);
   size();
@@ -9520,7 +9579,8 @@ function quality(i, keepIt = 1) {
 }
 function size() {
   fit();
-  R.setSize(vp.w, vp.h, false);
+  if (R.domElement.width !== Math.floor(vp.w * R.getPixelRatio()) || R.domElement.height !== Math.floor(vp.h * R.getPixelRatio()))
+    R.setSize(vp.w, vp.h, false);
   if (fin) {
     const v = R.getDrawingBufferSize(new THREE.Vector2());
     fin.size(v.x, v.y);
@@ -9528,11 +9588,16 @@ function size() {
   cam.aspect = vp.w / vp.h;
   cam.updateProjectionMatrix();
 }
-addEventListener('resize', size);
+let needSize = false,
+  requestedQuality = null;
+addEventListener('resize', () => {
+  needSize = true;
+});
+fin?.set(GQ[gq][1], !!GQ[gq][2], !!GQ[gq][3]);
 size();
 // the picture gets a little simpler by itself when the device cannot keep up; if that does not help, it stays as it was
 // time for the picture runs evenly even when the frames do not come quite evenly: small errors are paid back little by little
-const PF = { on: 1, fr: [], st: 0, dr: 0, n: 0, sum: 0, good: 0, log: [], wait: 1, top: 0, cap: 0, b2: 0, fast: 0 },
+const PF = { on: 1, fr: [], st: 0, dr: 0, n: 0, sum: 0, log: [], cap: 0 },
   TM = { sm: 1 / 60, err: 0 };
 let last = 0,
   warmN = 0;
@@ -9550,36 +9615,9 @@ function even(raw) {
   if (Math.abs(TM.err) > 0.1) TM.err = 0;
   return d;
 }
-// a picture chosen by hand keeps all its beauty; only its sharpness gives way a little when the chip gets hot
-function sharp(raw) {
-  if (globalThis.__bayFixed || raw > 0.25 || !TOUCHY) return;
-  PF.sum += raw;
-  if (++PF.n < 60) return;
-  const m = PF.sum / PF.n,
-    f = 0;
-  PF.n = PF.sum = 0;
-  if (PF.wait > 0) {
-    PF.wait--;
-    return;
-  }
-  if (f ? m > 0.0102 : (m > 0.0205 && m < 0.031) || m > 0.036) {
-    if (PR > 1.45) {
-      PR = Math.max(1.4, PR * (m > 0.036 ? 0.8 : 0.9));
-      PF.log.push('x' + PR.toFixed(1));
-      PF.wait = 1;
-      R.setPixelRatio(PR);
-      size();
-    }
-  }
-}
-// a 120 Hz screen: the game tries 120 pictures a second, first with a simpler picture, and goes back to an even 60 with a richer one if the chip cannot hold it
-function hz(raw) {
-  if (raw < 0.0103) PF.fast = Math.min(200, (PF.fast || 0) + 1);
-}
+// 60 on touch, including a 120 Hz callback stream. Only explicit 30 is sticky.
 function limit() {
   if (QS.f === 30) return 0.0285;
-  if (QS.f === 60) return TOUCHY ? 0.0118 : 0;
-  if (PF.cap === 30) return 0.0285;
   return TOUCHY ? 0.0118 : 0;
 }
 function loop(t) {
@@ -9591,16 +9629,26 @@ function loop(t) {
   const raw = (t - last) / 1000,
     lim = limit();
   if (raw < lim) return;
-  hz(raw);
+
   last = t;
-  if (raw > 1) return;
+  if (raw > 1) {
+    TM.err = 0;
+    TM.sm = 1 / 60;
+    SET?.gap(raw);
+    return;
+  }
+  // Resizing discards the framebuffer. Always repaint in this same callback.
+  if (requestedQuality !== null) {
+    quality(requestedQuality);
+    requestedQuality = null;
+    needSize = false;
+  } else if (needSize) {
+    size();
+    needSize = false;
+  }
   const a = performance.now();
   if (PF.world !== 0) {
-    const d = even(raw);
-    if (d > 0.045) {
-      step(d / 2);
-      step(d / 2);
-    } else step(d);
+    step(Math.min(even(raw), 1 / 30));
   }
   const b = performance.now();
   draw();
@@ -9609,93 +9657,38 @@ function loop(t) {
   PF.dr += (c - b - PF.dr) * 0.05;
   PF.fr.push(raw);
   if (PF.fr.length > 600) PF.fr.shift();
-  SET?.frame();
-  if (++warmN < 90 || PF.busy || !PF.on || window.__test) return;
-  if (QS.q !== 'auto') {
-    sharp(raw);
-    return;
-  }
+  SET?.frame(raw);
+  // Mobile Auto has a fixed render cost. Do not retry Best while driving.
+  if (++warmN < 90 || PF.busy || !PF.on || window.__test || QS.q !== 'auto') return;
   if (raw > 0.25) {
     PF.n = PF.sum = 0;
     return;
   }
   PF.sum += raw;
   if (++PF.n < 90) return;
-  const m = PF.sum / PF.n,
-    L = PF.fr.slice(-90).sort((x, y) => x - y),
-    md = L[45],
-    p90 = L[80],
-    saver = md > 0.031 && p90 < 0.036;
+  const m = PF.sum / PF.n;
   PF.n = PF.sum = 0;
-  if (PF.wait > 0) {
-    PF.wait--;
-    return;
-  }
-  if (0) {
-    if (m > 0.01) {
-      if (++PF.b2 < 2) return;
-      PF.b2 = 0;
-      PF.log.push(gq + ':' + (1 / m).toFixed(0));
-      PF.wait = 1;
-      if (gq < 2) quality(gq + 1);
-      else if (QS.f === 120) {
-        if (gq < 3) quality(3);
-      } else {
-        PF.cap = 60;
-        quality(1);
-      }
-    } else PF.b2 = 0;
-    return;
-  }
-  if (PF.cap === 30) return;
-  if (saver) {
-    PF.cap = 30;
-    PF.log.push('30');
-    return;
-  } // the phone saves its battery and shows 30 frames: no reason to spoil the picture
-  if (m > 0.0205) {
-    PF.good = 0;
-    PF.bad = (PF.bad || 0) + 1;
-    if (PF.bad < 2) return;
-    PF.bad = 0;
-    if (PF.up === gq) PF.top = gq + 1;
-    if (gq < LOWEST()) {
-      PF.log.push(gq + ':' + (1 / m).toFixed(0));
-      PF.wait = 1;
-      quality(gq + 1);
-    } else if (m > 0.0215) {
-      PF.cap = 30;
-      PF.log.push('cap');
-      quality(LOWEST() - 1);
+  if (m > 0.0205 && gq < LOWEST()) {
+    if ((PF.bad = (PF.bad || 0) + 1) >= (TOUCHY ? 4 : 2)) {
+      requestedQuality = gq + 1;
+      PF.bad = 0;
     }
-  } else {
-    PF.bad = 0;
-    if (m < 0.0176 && p90 < 0.021 && PF.st + PF.dr < 9 && TOUCHY && gq > PF.top && ++PF.good > 6) {
-      PF.good = 0;
-      PF.wait = 1;
-      PF.up = gq - 1;
-      quality(gq - 1);
-    }
-  }
+  } else PF.bad = 0;
 }
 const PIC = {
   get: () => ({ q: QS.q, f: QS.f, s: QS.s }),
-  name: () => ['Best', 'High', 'Medium', 'Low', 'Fast', 'Fast'][gq],
+  name: () => (TOUCHY && QS.q === 'auto' ? 'Auto' : ['Best', 'High', 'Medium', 'Low', 'Fast', 'Fast'][gq]),
   set(k, v) {
     QS[k] = v;
     if (k === 'q') {
-      PF.top = PF.cap = 0;
-      if (v !== 'auto') quality(v);
-      else {
-        PF.wait = 1;
-      }
+      PF.bad = PF.n = PF.sum = 0;
+      requestedQuality = v !== 'auto' ? v : TOUCHY ? mobileAuto() : gq;
     }
-    if (k === 'f') PF.cap = 0;
-    if (k === 's') sun.castShadow = !!v;
+    if (k === 's' && v) shade.reset();
     keepQ();
   },
 };
-sun.castShadow = QS.s !== 0;
+
 let SET = null;
 // what the device manages, in numbers: everything is switched off in turn, one look at the card tells what is heavy
 const PLAIN = new THREE.MeshBasicMaterial({ color: '#9fb8c8' });
@@ -10092,7 +10085,7 @@ if (TOUCH && fin) {
     draw();
   }
 }
-fin?.set(GQ[gq][1], !!GQ[gq][2], !!GQ[gq][3]);
+
 await step1(1);
 setTimeout(() => (ld.className = ''), 260);
 $('play').disabled = false;
@@ -10104,6 +10097,7 @@ window.__g = {
   still,
   size,
   depStat,
+  coinM,
   DEP,
   liteStat,
   farStat,
@@ -10189,7 +10183,22 @@ window.__g = {
   },
   put,
 };
-SET = makeSettings({ S, save, keep: () => keep(), sound, pic: PIC, test: speedTest, deep: deepTest });
+SET = makeSettings({
+  S,
+  save,
+  keep: () => keep(),
+  sound,
+  pic: PIC,
+  test: speedTest,
+  deep: deepTest,
+  hide: {
+    get: () => HIDE,
+    set(k) {
+      HIDE[k] = HIDE[k] ? 0 : 1;
+      hideNow();
+    },
+  },
+});
 started();
 started();
 requestAnimationFrame(loop);
